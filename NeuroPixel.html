@@ -2,20 +2,28 @@
 <title>NeuroPixel · Архиватор</title>
 <style>
 *{box-sizing:border-box}body{background:#edf1f7;color:#172135;font:16px/1.5 system-ui,sans-serif;max-width:780px;padding:4vw;margin:auto}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:8px}header b{font-size:23px;letter-spacing:-.7px}small,footer{font-size:14px;color:#516179}main{background:white;padding:clamp(16px,5vw,36px);border:1px solid #dfe4ec;border-radius:20px;margin-top:30px;box-shadow:0 12px 40px #19314d08}nav{background:#edf1f7;border-radius:14px;padding:5px}select{background:#edf1f7;color:#172135}button,a,input,select{font:inherit;border:0;border-radius:10px;padding:12px;width:100%;display:block;cursor:pointer}button,a{text-align:center;text-decoration:none;font-weight:600;background:#224bc9;color:white}nav button{background:transparent;color:#4b5c77}nav button.active{background:white;box-shadow:0 1px 5px #0001;color:#172135}label{display:block;font-weight:600;margin:22px 0 6px}input{font-weight:400;border:1px dashed #91a6c4;background:#f8faff;margin:6px 0}input::file-selector-button{border:none;background:#dfe8ff;color:#203e92;border-radius:6px;padding:9px;cursor:pointer}button:disabled{opacity:.55;cursor:default}#go{margin-top:24px}#stop{background:#eff2f8;color:#384b6c;margin-top:24px;max-width:120px}footer{margin:18px 4px}progress{width:100%;accent-color:#224bc9;margin-top:14px}#state{white-space:pre-line;overflow-wrap:anywhere}#save{background:#006b52}p.error{color:#a12729}[hidden]{display:none!important}
-</style><header><b>NeuroPixel</b><small>Офлайн · 0.3</small></header>
+details{margin:18px 0;padding:14px;background:#f3f6fb;border-radius:12px}
+summary{cursor:pointer;font-weight:600}#segments{font-size:14px;max-height:300px;overflow:auto}
+#segments div{padding:9px 0;border-bottom:1px solid #dfe4ec}#segments small{display:block;font-variant-numeric:tabular-nums}
+#map{display:flex;height:9px;border-radius:6px;overflow:hidden;margin:12px 0 2px}
+#map span{border-right:1px solid white}#map span:last-child{border:0}
+</style><header><b>NeuroPixel</b><small>Офлайн · 0.4</small></header>
 <main><nav><button id="pack" class="active">Сжать</button><button id="open">Извлечь</button></nav>
 <label id="label" for="src">Файл до 128 МБ</label><input id="src" type="file">
 <div id="pic"><label for="method">Метод сжатия</label><select id="method">
 <option value="AUTO">Авто · по содержимому</option>
-<option value="MAX">Минимальный размер · перебор</option>
+<option value="MIX">MIX · сжатие по участкам</option>
+<option value="MAX">MAX · расширенный перебор</option>
 <option value="PCE">PCE · табличные журналы</option>
 <option value="NP2">NP2 · текст и WebAssembly</option>
 <option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option></select>
-<small id="help">Проверяет образцы файла и выбирает метод. Для новых форматов нужна версия 0.3.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
+<small id="help">Сравнивает сжатие файла целиком и по участкам. Для MIX нужна версия 0.4.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
 <small>С фотографией получится PNG со встроенным архивом. Без неё — отдельный файл NPA.</small></div>
 <div class="line"><button id="go">Сжать и проверить</button><button id="stop" hidden>Отмена</button></div>
 <progress id="bar" hidden max="100" value="0"></progress>
-<p role="status" id="state"></p><a id="save" hidden>Скачать</a></main>
+<p role="status" id="state"></p><details id="parts" hidden><summary id="summary"></summary><div id="map" aria-hidden="true"></div><div id="segments"></div>
+<small>Размеры потоков без заголовков. REF указывает на ранее сохранённый участок.</small></details>
+<a id="save" hidden>Скачать</a></main>
 <footer>Файлы остаются на устройстве. Данные не шифруются. Передавайте PNG как документ или в ZIP. Редакторы и мессенджеры могут удалить архив. Для больших файлов лучше использовать компьютер.</footer>
 <script id="worker" type="text/plain">
 const weightsTables={"sigmoid":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,7,7,7,7,7,7,7,7,7,8,8,8,8,8,8,8,8,9,9,9,9,9,9,9,10,10,10,10,10,10,10,11,11,11,11,11,12,12,12,12,12,12,13,13,13,13,13,14,14,14,14,15,15,15,15,15,16,16,16,16,17,17,17,18,18,18,18,19,19,19,20,20,20,21,21,21,22,22,22,23,23,23,24,24,24,25,25,26,26,26,27,27,28,28,28,29,29,30,30,31,31,32,32,33,33,34,34,35,35,36,37,37,38,38,39,40,40,41,41,42,43,43,44,45,45,46,47,48,48,49,50,51,52,52,53,54,55,56,57,57,58,59,60,61,62,63,64,65,66,67,68,69,70,72,73,74,75,76,77,79,80,81,82,84,85,86,88,89,90,92,93,95,96,98,99,101,102,104,106,107,109,111,112,114,116,118,120,121,123,125,127,129,131,133,135,138,140,142,144,146,149,151,153,156,158,161,163,166,168,171,174,176,179,182,185,188,191,194,197,200,203,206,209,213,216,219,223,226,230,233,237,241,244,248,252,256,260,264,268,272,277,281,285,290,294,299,304,308,313,318,323,328,333,338,344,349,354,360,366,371,377,383,389,395,401,407,414,420,427,433,440,447,454,461,468,475,483,490,498,505,513,521,529,537,546,554,563,572,580,589,598,608,617,627,636,646,656,666,677,687,698,708,719,730,742,753,765,776,788,800,813,825,838,851,864,877,890,904,918,932,946,961,975,990,1005,1021,1036,1052,1068,1084,1101,1117,1134,1152,1169,1187,1205,1223,1242,1260,1280,1299,1319,1338,1359,1379,1400,1421,1442,1464,1486,1508,1531,1554,1577,1601,1625,1649,1674,1699,1724,1750,1776,1802,1829,1856,1884,1912,1940,1969,1998,2028,2057,2088,2119,2150,2181,2213,2246,2279,2312,2346,2380,2415,2450,2486,2522,2558,2596,2633,2671,2710,2749,2789,2829,2869,2910,2952,2994,3037,3081,3124,3169,3214,3259,3306,3352,3400,3448,3496,3545,3595,3645,3696,3748,3800,3853,3906,3960,4015,4070,4126,4183,4240,4298,4357,4416,4476,4537,4599,4661,4723,4787,4851,4916,4982,5048,5115,5183,5252,5321,5391,5462,5533,5605,5678,5752,5827,5902,5978,6054,6132,6210,6289,6369,6450,6531,6613,6696,6780,6864,6949,7035,7122,7209,7297,7386,7476,7567,7658,7750,7843,7937,8031,8126,8222,8319,8416,8514,8613,8712,8813,8914,9015,9118,9221,9325,9430,9535,9641,9747,9855,9963,10072,10181,10291,10401,10513,10625,10737,10850,10964,11078,11193,11308,11424,11541,11658,11776,11894,12012,12132,12251,12371,12492,12613,12734,12856,12978,13101,13224,13348,13471,13595,13720,13845,13970,14095,14221,14347,14473,14599,14726,14852,14979,15107,15234,15361,15489,15617,15744,15872,16000,16128,16256,16384,16512,16640,16768,16896,17024,17151,17279,17407,17534,17661,17789,17916,18042,18169,18295,18421,18547,18673,18798,18923,19048,19173,19297,19420,19544,19667,19790,19912,20034,20155,20276,20397,20517,20636,20756,20874,20992,21110,21227,21344,21460,21575,21690,21804,21918,22031,22143,22255,22367,22477,22587,22696,22805,22913,23021,23127,23233,23338,23443,23547,23650,23753,23854,23955,24056,24155,24254,24352,24449,24546,24642,24737,24831,24925,25018,25110,25201,25292,25382,25471,25559,25646,25733,25819,25904,25988,26072,26155,26237,26318,26399,26479,26558,26636,26714,26790,26866,26941,27016,27090,27163,27235,27306,27377,27447,27516,27585,27653,27720,27786,27852,27917,27981,28045,28107,28169,28231,28292,28352,28411,28470,28528,28585,28642,28698,28753,28808,28862,28915,28968,29020,29072,29123,29173,29223,29272,29320,29368,29416,29462,29509,29554,29599,29644,29687,29731,29774,29816,29858,29899,29939,29979,30019,30058,30097,30135,30172,30210,30246,30282,30318,30353,30388,30422,30456,30489,30522,30555,30587,30618,30649,30680,30711,30740,30770,30799,30828,30856,30884,30912,30939,30966,30992,31018,31044,31069,31094,31119,31143,31167,31191,31214,31237,31260,31282,31304,31326,31347,31368,31389,31409,31430,31449,31469,31488,31508,31526,31545,31563,31581,31599,31616,31634,31651,31667,31684,31700,31716,31732,31747,31763,31778,31793,31807,31822,31836,31850,31864,31878,31891,31904,31917,31930,31943,31955,31968,31980,31992,32003,32015,32026,32038,32049,32060,32070,32081,32091,32102,32112,32122,32132,32141,32151,32160,32170,32179,32188,32196,32205,32214,32222,32231,32239,32247,32255,32263,32270,32278,32285,32293,32300,32307,32314,32321,32328,32335,32341,32348,32354,32361,32367,32373,32379,32385,32391,32397,32402,32408,32414,32419,32424,32430,32435,32440,32445,32450,32455,32460,32464,32469,32474,32478,32483,32487,32491,32496,32500,32504,32508,32512,32516,32520,32524,32527,32531,32535,32538,32542,32545,32549,32552,32555,32559,32562,32565,32568,32571,32574,32577,32580,32583,32586,32589,32592,32594,32597,32600,32602,32605,32607,32610,32612,32615,32617,32619,32622,32624,32626,32628,32630,32633,32635,32637,32639,32641,32643,32645,32647,32648,32650,32652,32654,32656,32657,32659,32661,32662,32664,32666,32667,32669,32670,32672,32673,32675,32676,32678,32679,32680,32682,32683,32684,32686,32687,32688,32689,32691,32692,32693,32694,32695,32696,32698,32699,32700,32701,32702,32703,32704,32705,32706,32707,32708,32709,32710,32711,32711,32712,32713,32714,32715,32716,32716,32717,32718,32719,32720,32720,32721,32722,32723,32723,32724,32725,32725,32726,32727,32727,32728,32728,32729,32730,32730,32731,32731,32732,32733,32733,32734,32734,32735,32735,32736,32736,32737,32737,32738,32738,32739,32739,32740,32740,32740,32741,32741,32742,32742,32742,32743,32743,32744,32744,32744,32745,32745,32745,32746,32746,32746,32747,32747,32747,32748,32748,32748,32749,32749,32749,32750,32750,32750,32750,32751,32751,32751,32752,32752,32752,32752,32753,32753,32753,32753,32753,32754,32754,32754,32754,32755,32755,32755,32755,32755,32756,32756,32756,32756,32756,32756,32757,32757,32757,32757,32757,32758,32758,32758,32758,32758,32758,32758,32759,32759,32759,32759,32759,32759,32759,32760,32760,32760,32760,32760,32760,32760,32760,32761,32761,32761,32761,32761,32761,32761,32761,32761,32762,32762,32762,32762,32762,32762,32762,32762,32762,32762,32762,32763,32763,32763,32763,32763,32763,32763,32763,32763,32763,32763,32763,32763,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32764,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32765,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32766,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32767,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768,32768],"log":[-89,14,52,75,93,106,117,127,135,142,149,155,160,165,170,174,178,182,186,189,193,196,199,201,204,207,209,212,214,216,218,220,222,224,226,228,230,232,233,235,236,238,240,241,243,244,245,247,248,249,251,252,253,254,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,277,278,279,280,281,281,282,283,284,285,285,286,287,287,288,289,290,290,291,292,292,293,294,294,295,296,296,297,297,298,299,299,300,300,301,302,302,303,303,304,304,305,305,306,307,307,308,308,309,309,310,310,311,311,312,312,313,313,314,314,315,315,315,316,316,317,317,318,318,319,319,319,320,320,321,321,322,322,322,323,323,324,324,325,325,325,326,326,326,327,327,328,328,328,329,329,330,330,330,331,331,331,332,332,332,333,333,333,334,334,335,335,335,336,336,336,337,337,337,338,338,338,339,339,339,339,340,340,340,341,341,341,342,342,342,343,343,343,343,344,344,344,345,345,345,346,346,346,346,347,347,347,348,348,348,348,349,349,349,349,350,350,350,351,351,351,351,352,352,352,352,353,353,353,353,354,354,354,354,355]};
@@ -462,6 +470,257 @@ function inspect(input){
   return {sample,records,text,type};
 }
 return inspect;})();
+const dictionary=(()=>{'use strict';
+// Initial dictionary for text. Keys are raw byte sequences, never normalized.
+// Reserve 128..222 for the first 95 words, 223..254 for pairs, 255 for escapes.
+function dictionary(input,size) {
+  const reading=size!==undefined, out=new Uint8Array(reading?size:input.length);
+  const maxWords=1200;
+  let w=0;
+  if(reading){
+    function valid(ok){if(!ok)throw Error('Повреждён словарь MIX');}
+    let pos=2;
+    const count=input[0]*256+input[1],items=[];
+    valid(count>0 && count<=maxWords);
+    for(let i=0;i<count;i++){
+      const n=input[pos++];
+      valid(n>=3 && n<=40 && pos+n<=input.length);
+      items.push(input.subarray(pos,pos+n));pos+=n;
+    }
+    while(pos<input.length){
+      const b=input[pos++];
+      valid(w<size);
+      if(b<128)out[w++]=b;
+      else if(b===255){valid(input[pos]>=128);out[w++]=input[pos++];}
+      else {
+        const id=b<223?b-128:95+(b-223)*256+input[pos++];
+        valid(id<count && w+items[id].length<=size);
+        out.set(items[id],w);w+=items[id].length;
+      }
+    }
+    valid(w===size);return out;
+  }
+  const key=i=>((input[i]|32)>=97&&(input[i]|32)<=122)||input[i]>=128;
+  function walk(fn){
+    let i=0;
+    while(i<input.length){
+      const a=i++;
+      if(!key(a)){fn(a,i,null);continue;}
+      while(i<input.length&&key(i))i++;
+      fn(a,i,i-a>=3&&i-a<=40?String.fromCharCode(...input.subarray(a,i)):null);
+    }
+  }
+  const freq=new Map();
+  walk((a,b,k)=>{if(k&&(freq.size<100000||freq.has(k)))freq.set(k,(freq.get(k)||0)+1);});
+  const dict=[...freq].filter(([k,n])=>n>=4).sort((a,b)=>b[1]-a[1]).slice(0,maxWords);
+  if(!dict.length)return null;
+  const ids=new Map(dict.map(([k],i)=>[k,i]));
+  out[w++]=dict.length>>8;out[w++]=dict.length&255;
+  for(const [k] of dict){
+    out[w++]=k.length;
+    for(let i=0;i<k.length;i++)out[w++]=k.charCodeAt(i);
+  }
+  walk((a,b,k)=>{
+    const code=ids.get(k);
+    if(code!==undefined){
+      if(code<95)out[w++]=128+code;
+      else{out[w++]=223+((code-95)>>8);out[w++]=(code-95)&255;}
+    }else for(let j=a;j<b;j++){
+      if(input[j]>=128)out[w++]=255;
+      out[w++]=input[j];
+    }
+  });
+  return w<input.length?out.slice(0,w):null;
+}
+return dictionary;})();
+const createMix=(()=>{'use strict';
+// MIX1. The container supplies the existing codecs, CRC and byte comparison.
+// Only a fixed transform and one terminal coder are allowed per segment.
+function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
+  const unit=65536, maxCount=128, entry=14;
+  const transforms=['RAW','D8','D16','D32','PCE','DICT','REF'];
+  const names=['RAW','NP1','NP1-M',null,null,'NP2'];
+  const codes=[null,neural,match,null,null,np2];
+  const view=a=>new DataView(a.buffer,a.byteOffset,a.byteLength);
+  function valid(ok){if(!ok)throw Error('Повреждена структура MIX');}
+
+  // Histogram of byte differences for each candidate little-endian word width.
+  function delta(a,width,reverse){
+    const out=new Uint8Array(a.length);
+    let i=0,prev=0;
+    for(;i+width<=a.length;i+=width){
+      let x=a[i];
+      if(width>=2)x|=a[i+1]<<8;
+      if(width===4)x|=(a[i+2]<<16)|(a[i+3]<<24);
+      const y=reverse?x+prev:x-prev;
+      out[i]=y;
+      if(width>=2)out[i+1]=y>>>8;
+      if(width===4){out[i+2]=y>>>16;out[i+3]=y>>>24;}
+      prev=reverse?y|0:x;
+    }
+    out.set(a.subarray(i),i);
+    return out;
+  }
+  function entropy(a){
+    const counts=new Uint32Array(256);
+    for(let i=0;i<a.length;i++)counts[a[i]]++;
+    let h=0;
+    for(const n of counts)if(n)h+=n*Math.log2(a.length/n);
+    return h/a.length;
+  }
+  function profile(a){
+    const {text,records}=inspect(a);
+    const h=entropy(a);
+    if(text){
+      let digits=0,lf=0;
+      for(let i=0;i<a.length;i++){
+        digits+=+(a[i]>=48&&a[i]<=57);lf+=+(a[i]===10);
+      }
+      return records && digits*12>a.length && lf*1024>a.length?'rows':'text';
+    }
+    return h>7.95?'dense':h<4?'sparse':'binary';
+  }
+  function ranges(a){
+    const n=a.length;
+    if(n<=unit)return n?[[0,n]]:[];
+    const step=Math.max(unit,Math.ceil(n/maxCount/unit)*unit);
+    const kinds=[];
+    for(let i=0;i<n;i+=step)kinds.push(profile(a.subarray(i,i+step)));
+    // Suppress an isolated change inside an otherwise homogeneous run.
+    const clean=kinds.map((k,i)=>i>0&&kinds[i-1]===kinds[i+1]?kinds[i-1]:k);
+    const result=[];
+    let start=0;
+    for(let i=1;i<clean.length;i++){
+      const end=i*step;
+      if(clean[i]!==clean[i-1] && n-end>=unit){
+        result.push([start,end]);start=end;
+      }
+    }
+    result.push([start,n]);return result;
+  }
+
+  // First validate the complete record table, before invoking a decoder.
+  function plan(bytes,size){
+    const d=view(bytes);
+    valid(bytes.length>=4 && d.getUint16(0)===0x4d34);
+    const count=d.getUint16(2);
+    let offset=4+count*entry,start=0;
+    valid(count>0 && count<=maxCount && offset<=bytes.length);
+    const rows=[];
+    for(let i=0;i<count;i++){
+      const p=4+i*entry,t=bytes[p],c=bytes[p+1];
+      const n=d.getUint32(p+2),mid=d.getUint32(p+6),len=d.getUint32(p+10);
+      valid(t<transforms.length && names[c] && n>0 && (count===1 || n>=unit));
+      valid(start+n<=size && offset+len<=bytes.length);
+      if(t===6){
+        valid(c===0 && mid<i && len===0 && rows[mid].n===n && rows[mid].t!==6);
+      }else{
+        valid(mid>0 && (t<=3?mid===n:mid<n));
+        valid(c===0?len===mid:len>=4 && len<mid);
+      }
+      rows.push({t,c,n,mid,len,start,offset});
+      offset+=len;start+=n;
+    }
+    valid(start===size && offset===bytes.length);
+    return rows;
+  }
+  function describe(bytes,size){
+    return plan(bytes,size).map(({t,c,n,mid,len,start})=>({
+      start,size:n,stored:len,method:t===6?'REF #'+(mid+1):
+        (t===0?names[c]:transforms[t]+(c?' → '+names[c]:''))
+    }));
+  }
+  function decode(bytes,size,progress){
+    const rows=plan(bytes,size),out=new Uint8Array(size);
+    for(const {t,c,n,mid,len,start,offset} of rows){
+      if(progress)progress(start,size);
+      if(t===6){out.copyWithin(start,rows[mid].start,rows[mid].start+n);continue;}
+      let a=bytes.subarray(offset,offset+len);
+      const cb=progress?((i,m)=>progress(start+Math.floor(n*i/m),size)):undefined;
+      if(c)a=codes[c](a,mid,cb);
+      if(t===5)a=dictionary(a,n);
+      else if(t===4)a=pce(a,n);
+      else if(t)a=delta(a,1<<(t-1),true);
+      valid(a.length===n);out.set(a,start);
+    }
+    return out;
+  }
+  function encode(input,progress,options={}){
+    const {whole=true,deep=false,initialPce}=options;
+    const spans=ranges(input), count=spans.length;
+    const header=4+entry*count;
+    if(!count || input.length<=header)return null;
+    const records=[],seen=new Map();
+    let total=header;
+    for(let ix=0;ix<count;ix++){
+      const [start,end]=spans[ix],a=input.subarray(start,end),n=a.length;
+      const label='MIX '+(ix+1)+'/'+count;
+      const cb=progress?((i,m)=>progress(start+Math.floor(n*i/m),input.length,label)):undefined;
+      if(progress)progress(start,input.length,label);
+      const hash=crc(a),prior=seen.get(hash);
+      let best={t:0,c:0,n,mid:n,data:a};
+      function tryPath(t,mid,c){
+        if(!mid || (c===5 && typeof WebAssembly==='undefined'))return;
+        const data=c?codes[c](mid,undefined,cb):mid;
+        if(data.length<best.data.length && (!c || data.length<mid.length))
+          best={t,c,n,mid:mid.length,data};
+      }
+      if(prior!==undefined && same(a,input.subarray(...spans[prior]))){
+        best={t:6,c:0,n,mid:prior,data:new Uint8Array(0)};
+      }else{
+        seen.set(hash,ix);
+        const {sample,text,records:lines}=inspect(a);
+        const h=entropy(sample);
+        const p=whole&&count===1&&initialPce!==undefined?initialPce:
+          (lines||deep?pce(a,undefined,cb):null);
+        if(p){
+          tryPath(4,p,0);
+          if(deep||entropy(inspect(p).sample)<7.96)tryPath(4,p,2);
+        }
+        // Whole-file codecs are already compared by the outer selector.
+        if((!whole||count>1) && (deep || (h<7.95 && best.data.length*10>n))){
+          tryPath(0,a,2);
+          if(deep||text)tryPath(0,a,5);
+          if(deep)tryPath(0,a,1);
+        }
+        if((!text || deep) && n>=16){
+          let width=0,score=h;
+          for(const k of [1,2,4]){
+            const cost=entropy(delta(sample,k,false));
+            if(cost<score){score=cost;width=k;}
+          }
+          if(width && (deep||score<h-0.18)){
+            const d=delta(a,width,false),t=width===4?3:width;
+            tryPath(t,d,2);
+            if(deep)tryPath(t,d,5);
+          }
+        }
+        if(text && n>=8192 && (deep||best.data.length*4>n) && typeof WebAssembly!=='undefined'){
+          const dict=dictionary(a);
+          if(dict){
+            tryPath(5,dict,0);
+            tryPath(5,dict,5);
+          }
+        }
+      }
+      records.push(best);
+      total+=best.data.length;
+      if(total>=input.length)return null;
+    }
+    const out=new Uint8Array(total),d=view(out);
+    d.setUint16(0,0x4d34);d.setUint16(2,count);
+    let offset=header;
+    records.forEach(({t,c,n,mid,data},i)=>{
+      const p=4+entry*i;
+      out[p]=t;out[p+1]=c;
+      d.setUint32(p+2,n);d.setUint32(p+6,mid);d.setUint32(p+10,data.length);
+      out.set(data,offset);offset+=data.length;
+    });
+    return out;
+  }
+  return {encode,decode,describe,ranges,delta};
+}
+return createMix;})();
 const LIMIT=128000000, PNGMAX=32000000;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const crcTable=Uint32Array.from({length:256},(_,x)=>{
@@ -535,18 +794,22 @@ function parse(file){
   check(b[4]?bytes.length>=4&&bytes.length<=2*size+16:bytes.length===size);
   return {filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
 }
-const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2'];
-const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2};
+const mix=createMix({pce,dictionary,match,neural,np2,crc,same,inspect});
+const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX'];
+const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode};
 function unpack(file,progress){
   const info=parse(file);
   const data=info.codec==='RAW'?info.bytes:algorithms[info.codec](info.bytes,info.size,progress);
   check(info.checksum===crc(data),'Результат не прошёл контроль CRC');
-  return {data,filename:info.filename,codec:info.codec};
+  return {data,filename:info.filename,codec:info.codec,segments:segments(info)};
+}
+function segments(info){
+  return info.codec==='MIX'?mix.describe(info.bytes,info.size):undefined;
 }
 function pack(input,name,cover,progress,mode='AUTO'){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  check(['AUTO','MAX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
-  let chosen='RAW', best=input;
+  check(['AUTO','MAX','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
+  let chosen='RAW', best=input, initialPce;
   function trial(method,bytes,cb){
     if(method==='NP2' && mode!=='NP2' && typeof WebAssembly==='undefined')return null;
     return algorithms[method](bytes,undefined,cb);
@@ -554,6 +817,7 @@ function pack(input,name,cover,progress,mode='AUTO'){
   function consider(method){
     const cb=progress?((i,n)=>progress(i,n,method)):undefined;
     const coded=trial(method,input,cb);
+    if(method==='PCE')initialPce=coded;
     if(coded && coded.length<best.length){chosen=method;best=coded;}
   }
   if(mode==='MAX'){
@@ -579,7 +843,11 @@ function pack(input,name,cover,progress,mode='AUTO'){
         if(pick!=='RAW' && min*input.length<best.length*sample.length)consider(pick);
       }
     }
-  }else consider(mode);
+  }else if(mode!=='MIX')consider(mode);
+  if(['AUTO','MIX','MAX'].includes(mode) && input.length>=256){
+    const chain=mix.encode(input,progress,{whole:mode!=='MIX',deep:mode==='MAX',initialPce});
+    if(chain && chain.length<best.length){chosen='MIX';best=chain;}
+  }
   const archive=packet(input,best,name,false,codecs.indexOf(chosen));
   return cover?wrap(cover,archive):archive;
 }
@@ -589,12 +857,12 @@ self.onmessage=({data:{input,cover,name,read,method}})=>{
    const cb=stage=>(i,n,part)=>self.postMessage({stage:part||stage,pct:Math.floor(100*i/n)});
    if(read){
      const x=unpack(input,cb('Извлечение'));
-     self.postMessage({output:x.data,filename:x.filename,algo:x.codec},[x.data.buffer]);
+     self.postMessage({output:x.data,filename:x.filename,algo:x.codec,segments:x.segments},[x.data.buffer]);
    }else{
      const output=pack(input,name,cover,cb('Сжатие'),method);
      const result=unpack(output,cb('Побайтовая проверка'));
      check(same(input,result.data),'Ошибка контрольного сравнения');
-     self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',kind:inspect(input).type,algo:result.codec},[output.buffer]);
+     self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',kind:inspect(input).type,algo:result.codec,segments:result.segments},[output.buffer]);
    }
  }catch(e){self.postMessage({err:e.message})}
 }
@@ -606,7 +874,7 @@ let read=false,task=null,download=null;
 function reset(){
  if(task)task.terminate();task=null;
  if(download)URL.revokeObjectURL(download);download=null;
- $('save').hidden=$('bar').hidden=$('stop').hidden=true;
+ $('parts').open=false;$('parts').hidden=$('save').hidden=$('bar').hidden=$('stop').hidden=true;
  $('state').textContent='';$('state').className='';$('go').disabled=false;
 }
 function mode(v){
@@ -621,8 +889,9 @@ function fail(msg){reset();$('state').className='error';$('state').textContent=m
 $('method').onchange=()=>{
  reset();
  $('help').textContent={
-   AUTO:'Проверяет образцы файла и выбирает метод. Для новых форматов нужна версия 0.3.',
-   MAX:'Полностью проверяет доступные методы. Это самый долгий режим.',
+   AUTO:'Сравнивает сжатие файла целиком и по участкам. Для MIX нужна версия 0.4.',
+   MIX:'Подбирает преобразования и кодеки отдельно для каждого участка. Для чтения нужна версия 0.4.',
+   MAX:'Сравнивает все базовые методы с расширенным выбором цепочек MIX. Самый долгий режим.',
    NP1:'Подходит для читателей версии 0.1 и новее.',
    'NP1-M':'Поиск повторов. Для извлечения нужна версия 0.2 или новее.',
    PCE:'Для строк с повторяющейся структурой. Если метод не подходит, сохраняет исходные байты.',
@@ -650,6 +919,22 @@ $('go').onclick=async()=>{
      $('state').textContent=(read?'CRC совпала. Исходное имя: '+JSON.stringify(d.filename):d.kind+' · побайтовое сравнение пройдено.')+'\n'+d.algo+' · '+fmt(file.size)+' → '+fmt(bytes)+(!read?'\n'+(bytes<=10000000?'Укладывается в 10 МБ':'Превышает 10 МБ'):'');
      if(!read && d.algo==='RAW')$('state').textContent+='\nRAW · сохранено без сжатия.';
      if(!read && ['NP2','PCE'].includes(d.algo))$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.3.';
+     if(d.segments){
+       if(!read)$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.4.';
+       $('parts').hidden=false;
+       $('summary').textContent='Участки MIX · '+d.segments.length;
+       $('segments').replaceChildren();$('map').replaceChildren();
+       d.segments.forEach(({method,size,stored},i)=>{
+         const item=document.createElement('div'),detail=document.createElement('small');
+         item.textContent=(i+1)+'. '+method;
+         detail.textContent=fmt(size)+' → '+fmt(stored);
+         item.append(detail);$('segments').append(item);
+         const bar=document.createElement('span');
+         bar.style.flex=String(size);
+         bar.style.background=['#224bc9','#008469','#bf7205','#7957be'][i%4];
+         $('map').append(bar);
+       });
+     }
      const link=$('save');link.download=read?'restored.bin':d.filename;
      link.href=download=URL.createObjectURL(new Blob([d.output],{type:!read&&image?'image/png':'application/octet-stream'}));
      link.textContent=read?'Скачать restored.bin':'Скачать '+d.filename;link.hidden=false;

@@ -7,5 +7,7 @@ const core='const weightsTables='+get('tables.json')+';\n'+get('container.cjs')
 .replace("require('./match.cjs')",()=>codec('match.cjs','matchCode'))
 .replace("require('./np2.cjs')",()=>codec('np2.cjs','np2'))
 .replace("require('./pce.cjs')",()=>codec('pce.cjs','pce'))
+.replace("require('./dictionary.cjs')",()=>codec('dictionary.cjs','dictionary'))
+.replace("require('./mix.cjs')",()=>codec('mix.cjs','createMix'))
 .replace("require('./select.cjs')",()=>codec('select.cjs','inspect')).split('module.exports')[0];
 fs.writeFileSync(__dirname+'/NeuroPixel.html',get('interface.in').replace('__CORE__',()=>core));

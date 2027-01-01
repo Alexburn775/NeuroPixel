@@ -4,6 +4,7 @@
 /telemetry.log
 /paq8l-local
 *.npa
+!Demo-MIX.npa
 restored.bin
 
 # Local tooling and credentials

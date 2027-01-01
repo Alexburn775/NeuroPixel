@@ -40,7 +40,7 @@ const sample=Buffer.from('Кодирование и восстановление
 const x=np2(sample);assert(x.length<sample.length);assert(sample.equals(np2(x,sample.length)));
 for(const b of [x.subarray(0,-1),Buffer.concat([x,Buffer.of(0)])])
   assert.throws(()=>np.unpack(np.packet(sample,b,'bad',true,5)));
-for(const id of [3,6,255])assert.throws(()=>np.unpack(np.packet(sample,x,'bad',true,id)));
+for(const id of [3,7,255])assert.throws(()=>np.unpack(np.packet(sample,x,'bad',true,id)));
 assert.throws(()=>np.unpack(np.packet(sample,Buffer.alloc(16,255),'bad',true,4)));
 assert.equal(np.parse(np.pack(Buffer.from('single row'),'x',null,null,'PCE')).codec,'RAW');
 assert.throws(()=>np.pack(sample,'x',null,null,'unknown'));

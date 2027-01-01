@@ -1,6 +1,6 @@
 """Optional UI smoke tests. python browser_test.py [path-to-chromium]"""
 from pathlib import Path
-import tempfile,sys
+import hashlib,tempfile,sys
 from playwright.sync_api import sync_playwright
 base=Path(__file__).resolve().parents[1]
 with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
@@ -18,7 +18,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
         grab.value.save_as(name)
     for width in [390,1280]:
         p.set_viewport_size(dict(width=width,height=820))
-        for mode in ['NP1','NP1-M','NP2','PCE','AUTO','MAX']:
+        for mode in ['NP1','NP1-M','NP2','PCE','AUTO','MAX','MIX']:
             original=(b''.join(f'{i},sensor=04,voltage={i%31}.0\r\n'.encode() for i in range(600))
                       if mode in ('PCE','AUTO') else ('Привет, мир! '*500).encode())
             src.write_bytes(original)
@@ -31,12 +31,26 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
                 save(f)
                 assert 'побайтовое сравнение пройдено' in p.inner_text('#state')
                 if mode not in ('MAX','AUTO'): assert mode+' ·' in p.inner_text('#state')
+                if mode=='MIX':
+                    p.click('#summary')
+                    assert p.locator('#segments div').count()>=1
                 assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 p.click('#open');p.set_input_files('#src',f);p.click('#go')
                 out=Path(work)/'out'
                 save(out)
                 assert original==out.read_bytes()
+                if mode=='MIX': assert p.is_visible('#parts')
                 print('pass',width,mode,f.suffix,flush=True)
+    # Browser decodes the exact mixed NPA emitted by the Node.js CLI.
+    p.set_viewport_size(dict(width=390,height=844))
+    p.click('#open');p.set_input_files('#src',base/'Demo-MIX.npa');p.click('#go')
+    sample=Path(work)/'mixed.bin'
+    save(sample)
+    assert hashlib.sha256(sample.read_bytes()).hexdigest()=='8055e15fb3f4152e509c0f653d62c7f35728a6174ebabb015be813bc32e4263c'
+    p.click('#summary')
+    assert p.locator('#segments div').count()==4 and 'REF #2' in p.inner_text('#segments')
+    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    print('Node to browser demo PASS')
     p.click('#open');p.set_input_files('#src',base/'lake.png');p.click('#go')
     p.wait_for_selector('#state.error')
     assert not p.is_visible('#save')
