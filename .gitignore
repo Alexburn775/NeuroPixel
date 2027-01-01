@@ -1,0 +1,17 @@
+# Local test data and benchmark outputs
+/corpora/
+/run[0-9]*/
+/telemetry.log
+/paq8l-local
+*.npa
+restored.bin
+
+# Local tooling and credentials
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.DS_Store
+Thumbs.db
