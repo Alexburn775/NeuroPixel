@@ -1,0 +1,2 @@
+{"group":"silesia","file":"xml","method":"AUTO","codec":"NP1-M","n":5345280,"m":411298,"total":411320,"enc":11.807,"dec":6.051,"sha":"0e82e54e695c1938e4193448022543845b33020c8be6bf3bf3ead2224903e08c","stream":"ac812e031dd7961f49ea519650c104b82ff67191fb4a45af58ee362e603e1a74","equal":true}
+{"group":"silesia","file":"xml","method":"MAX","codec":"NP2","n":5345280,"m":379649,"total":379671,"enc":16.635,"dec":12.133,"sha":"0e82e54e695c1938e4193448022543845b33020c8be6bf3bf3ead2224903e08c","stream":"13bbdd1bad1c24692f97e695519179f53916512589023aac0e4ead97b5cfe247","equal":true}

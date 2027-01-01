@@ -18,7 +18,10 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
         grab.value.save_as(name)
     for width in [390,1280]:
         p.set_viewport_size(dict(width=width,height=820))
-        for mode in ['NP1','NP1-M']:
+        for mode in ['NP1','NP1-M','NP2','PCE','AUTO','MAX']:
+            original=(b''.join(f'{i},sensor=04,voltage={i%31}.0\r\n'.encode() for i in range(600))
+                      if mode in ('PCE','AUTO') else ('Привет, мир! '*500).encode())
+            src.write_bytes(original)
             for photo in [True,False]:
                 p.click('#pack'); p.select_option('#method',mode)
                 p.set_input_files('#src',src)
@@ -26,7 +29,8 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
                 p.click('#go')
                 f=Path(work)/('a.png' if photo else 'a.npa')
                 save(f)
-                assert mode+' ·' in p.inner_text('#state')
+                assert 'побайтовое сравнение пройдено' in p.inner_text('#state')
+                if mode not in ('MAX','AUTO'): assert mode+' ·' in p.inner_text('#state')
                 assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 p.click('#open');p.set_input_files('#src',f);p.click('#go')
                 out=Path(work)/'out'

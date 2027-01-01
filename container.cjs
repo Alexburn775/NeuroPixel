@@ -1,6 +1,9 @@
 'use strict';
 const neural=require('./neural.cjs');
 const match=require('./match.cjs');
+const pce=require('./pce.cjs');
+const np2=require('./np2.cjs');
+const inspect=require('./select.cjs');
 const LIMIT=128000000, PNGMAX=32000000;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const crcTable=Uint32Array.from({length:256},(_,x)=>{
@@ -67,24 +70,59 @@ function parse(file){
   const b=file[0]===137?splitPNG(file).payload:file;
   check(b&&b.length>=20&&decoder.decode(b.subarray(0,4))==='NPA1','Архив NeuroPixel не найден');
   const d=view(b),size=d.getUint32(5),nameSize=d.getUint16(13);
-  check(size<=LIMIT&&nameSize&&nameSize<=1024&&19+nameSize<=b.length&&b[4]<=2);
+  check(size<=LIMIT&&nameSize&&nameSize<=1024&&19+nameSize<=b.length&&codecs[b[4]]);
   check(d.getUint32(b.length-4)===crc(b.subarray(0,-4)),'Архив повреждён (CRC)');
   const filename=decoder.decode(b.subarray(15,15+nameSize));
   const bytes=b.subarray(15+nameSize,-4);
   check(b[4]?bytes.length>=4&&bytes.length<=2*size+16:bytes.length===size);
-  return {filename,bytes,size,codec:['RAW','NP1','NP1-M'][b[4]],checksum:d.getUint32(9)};
+  return {filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
 }
+const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2'];
+const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2};
 function unpack(file,progress){
   const info=parse(file);
-  const data=info.codec==='RAW'?info.bytes:(info.codec==='NP1'?neural:match)(info.bytes,info.size,progress);
+  const data=info.codec==='RAW'?info.bytes:algorithms[info.codec](info.bytes,info.size,progress);
   check(info.checksum===crc(data),'Результат не прошёл контроль CRC');
   return {data,filename:info.filename,codec:info.codec};
 }
-function pack(input,name,cover,progress,mode='NP1'){
-  check(mode==='NP1'||mode==='NP1-M','Неизвестный режим');
+function pack(input,name,cover,progress,mode='AUTO'){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  const coded=(mode==='NP1'?neural:match)(input,undefined,progress);
-  const archive=packet(input,coded,name,false,mode==='NP1'?1:2);
+  check(['AUTO','MAX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
+  let chosen='RAW', best=input;
+  function trial(method,bytes,cb){
+    if(method==='NP2' && mode!=='NP2' && typeof WebAssembly==='undefined')return null;
+    return algorithms[method](bytes,undefined,cb);
+  }
+  function consider(method){
+    const cb=progress?((i,n)=>progress(i,n,method)):undefined;
+    const coded=trial(method,input,cb);
+    if(coded && coded.length<best.length){chosen=method;best=coded;}
+  }
+  if(mode==='MAX'){
+    for(const key of ['PCE','NP1','NP1-M','NP2'])consider(key);
+  }else if(mode==='AUTO'){
+    const {sample,records,text}=inspect(input);
+    if(progress)progress(0,1,'Анализ данных');
+    if(records)consider('PCE');
+    // Keep an inexpensive transform if it removed at least 90% of a large log.
+    if(!(input.length>sample.length && best.length*10<=input.length)){
+      const candidates=['NP1-M','NP1','NP2'];
+      if(input===sample){
+        for(const key of candidates)consider(key);
+      }else{
+        let pick='RAW',min=sample.length;
+        for(const key of candidates){
+          const probe=trial(key,sample);
+          if(!probe || probe.length>=sample.length)continue;
+          // Allow a small cold-start cost for NP2 on long texts.
+          const score=probe.length*(key==='NP2' && text && input.length>=1000000?0.97:1);
+          if(score<min){min=score;pick=key;}
+        }
+        if(pick!=='RAW' && min*input.length<best.length*sample.length)consider(pick);
+      }
+    }
+  }else consider(mode);
+  const archive=packet(input,best,name,false,codecs.indexOf(chosen));
   return cover?wrap(cover,archive):archive;
 }
-module.exports={pack,unpack,parse,wrap,packet,same,crc};
+module.exports={pack,unpack,parse,wrap,packet,same,crc,inspect};
