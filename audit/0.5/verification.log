@@ -1,0 +1,43 @@
+init        1 files  0cfc108694cc0a41ab53e1c0e48e84243eb88213  OK
+0.1        18 files  68a9a5a46d72c89b2874ffff20052cf2445749df  OK
+0.2        45 files  66f787cf76d7f2cff2a4ba3700f3afd1bdecc5c6  OK
+pce        46 files  395231b725486b731f80109971db9f09359efa0d  OK
+0.3        62 files  27425977a09e2b63f5f2cff19f5250c8e96138c6  OK
+0.4-core   76 files  744c50db9ea6b06c55fad5ce830f02eaf2ea6aa3  OK
+0.4        77 files  69eabbcf6723e82cdf642865bd327d76c0c76bdb  OK
+0.5-core   94 files  062b2fd2fb82c276bfbb3287865331b618d0baae  OK
+0.5        96 files  7608ebbb4a5e3f5c2cc7643118f390f5fba36c4e  OK
+> node --version
+v24.24.0
+> node build.cjs
+HTML and RESULTS.md match
+> node test.cjs
+PASS: 104 round trips + damaged and truncated files
+> node stage3-test.cjs
+PASS: 50 round trips, schema variants, invalid streams and RAW
+> node stage4-test.cjs
+PASS MIX: 225 delta inverses, 15 damaged streams, dictionary, REF, PNG, RAW and no WebAssembly
+> node stage5-test.cjs
+PASS: 243 DEDUP round trips, 26 invalid streams, demo, PNG, overlaps, NP1-M
+> node worker-test.cjs
+HTML worker roundtrips PASS
+> node lab/check-stage4.cjs
+mixed AUTO 4 archives: 1083103 -> 691796
+mixed MAX 4 archives: 1083103 -> 691728
+calgary AUTO 14 archives: 745026 -> 741824
+calgary MAX 14 archives: 745026 -> 741824
+canterbury AUTO 11 archives: 426556 -> 426556
+canterbury MAX 11 archives: 426556 -> 426556
+telemetry AUTO 1 archives: 4325264 -> 4325264
+enwik8: direct payloads 22885146 -> 22617214
+PASS
+> node lab/check-stage5.cjs
+11 archives: 426556 -> 426556
+14 archives: 741824 -> 741824
+7 archives: 6628215 -> 5842110
+1 archives: 10193030 -> 7593512
+Demo-DEDUP.npa PASS
+Demo-DEDUP-100MB.png PASS
+> node lab/versions.cjs . DEDUP check.png
+{"name":"versions.bin","mode":"DEDUP","n":100000000,"m":5081291,"cover":2542509,"total":7623843,"codec":"DEDUP","enc":2.2887,"dec":1.193,"sha":"5117d8b64aca949cfcad606b3f854f724fd9184cf7a2bcb773bbc66199cd8caf","packed":"38d9fd7d41e04262141182f3398b1ad67e88cac919cf9695cd2387a11e854e44","dedup":{"literal":5000000,"exact":0,"patched":95000000,"changes":26783,"copies":0,"patches":91,"stream":5081263,"backend":"RAW"},"equal":true}
+Smoke test PASS, DEDUP demo reproduced byte for byte
