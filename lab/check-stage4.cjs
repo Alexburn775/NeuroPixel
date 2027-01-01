@@ -35,4 +35,11 @@ const np=require('../container.cjs'),demo=fs.readFileSync(path.join(__dirname,'.
 const sample=read(4,'mixed-new')[0];
 assert.equal(hash(np.parse(demo).bytes),sample.stream);
 assert.equal(hash(np.unpack(demo).data),sample.sha);
+const wiki=read(4,'enwik8')[0],baseline=read(3,'enwik8')[0];
+assert(wiki.equal && wiki.sha===manifest.enwik8.enwik8.sha256);
+assert.equal(wiki.m,18+wiki.segments[0].stored);
+assert.equal(wiki.total,wiki.m+19+wiki.name.length);
+assert.equal(wiki.png,wiki.total+12+fs.statSync(path.join(__dirname,'../lake.png')).size);
+assert.equal(baseline.m-wiki.m,267932);
+console.log('enwik8: direct payloads',baseline.m,'->',wiki.m);
 console.log('PASS');
