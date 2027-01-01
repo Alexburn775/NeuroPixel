@@ -1,11 +1,12 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NeuroPixel · Архиватор</title>
 <style>
-*{box-sizing:border-box}body{background:#edf1f7;color:#172135;font:16px/1.5 system-ui,sans-serif;max-width:780px;padding:4vw;margin:auto}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:8px}header b{font-size:23px;letter-spacing:-.7px}small,footer{font-size:14px;color:#516179}main{background:white;padding:clamp(16px,5vw,36px);border:1px solid #dfe4ec;border-radius:20px;margin-top:30px;box-shadow:0 12px 40px #19314d08}nav{background:#edf1f7;border-radius:14px;padding:5px}button,a,input{font:inherit;border:0;border-radius:10px;padding:12px;width:100%;display:block;cursor:pointer}button,a{text-align:center;text-decoration:none;font-weight:600;background:#224bc9;color:white}nav button{background:transparent;color:#4b5c77}nav button.active{background:white;box-shadow:0 1px 5px #0001;color:#172135}label{display:block;font-weight:600;margin:22px 0 6px}input{font-weight:400;border:1px dashed #91a6c4;background:#f8faff;margin:6px 0}input::file-selector-button{border:none;background:#dfe8ff;color:#203e92;border-radius:6px;padding:9px;cursor:pointer}button:disabled{opacity:.55;cursor:default}#go{margin-top:24px}#stop{background:#eff2f8;color:#384b6c;margin-top:24px;max-width:120px}footer{margin:18px 4px}progress{width:100%;accent-color:#224bc9;margin-top:14px}#state{white-space:pre-line;overflow-wrap:anywhere}#save{background:#006b52}p.error{color:#a12729}[hidden]{display:none!important}
-</style><header><b>NeuroPixel</b><small>Офлайн · 0.1</small></header>
+*{box-sizing:border-box}body{background:#edf1f7;color:#172135;font:16px/1.5 system-ui,sans-serif;max-width:780px;padding:4vw;margin:auto}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:8px}header b{font-size:23px;letter-spacing:-.7px}small,footer{font-size:14px;color:#516179}main{background:white;padding:clamp(16px,5vw,36px);border:1px solid #dfe4ec;border-radius:20px;margin-top:30px;box-shadow:0 12px 40px #19314d08}nav{background:#edf1f7;border-radius:14px;padding:5px}select{background:#edf1f7;color:#172135}button,a,input,select{font:inherit;border:0;border-radius:10px;padding:12px;width:100%;display:block;cursor:pointer}button,a{text-align:center;text-decoration:none;font-weight:600;background:#224bc9;color:white}nav button{background:transparent;color:#4b5c77}nav button.active{background:white;box-shadow:0 1px 5px #0001;color:#172135}label{display:block;font-weight:600;margin:22px 0 6px}input{font-weight:400;border:1px dashed #91a6c4;background:#f8faff;margin:6px 0}input::file-selector-button{border:none;background:#dfe8ff;color:#203e92;border-radius:6px;padding:9px;cursor:pointer}button:disabled{opacity:.55;cursor:default}#go{margin-top:24px}#stop{background:#eff2f8;color:#384b6c;margin-top:24px;max-width:120px}footer{margin:18px 4px}progress{width:100%;accent-color:#224bc9;margin-top:14px}#state{white-space:pre-line;overflow-wrap:anywhere}#save{background:#006b52}p.error{color:#a12729}[hidden]{display:none!important}
+</style><header><b>NeuroPixel</b><small>Офлайн · 0.2</small></header>
 <main><nav><button id="pack" class="active">Сжать</button><button id="open">Извлечь</button></nav>
 <label id="label" for="src">Файл до 128 МБ</label><input id="src" type="file">
-<div id="pic"><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
+<div id="pic"><label for="method">Метод сжатия</label><select id="method"><option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option></select>
+<small id="help">Архив открывается в версиях 0.1 и 0.2.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
 <small>С фотографией получится PNG со встроенным архивом. Без неё — отдельный файл NPA.</small></div>
 <div class="line"><button id="go">Сжать и проверить</button><button id="stop" hidden>Отмена</button></div>
 <progress id="bar" hidden max="100" value="0"></progress>
@@ -13,14 +14,14 @@
 <footer>Файлы остаются на устройстве. Данные не шифруются. Передавайте PNG как документ или в ZIP. Редакторы и мессенджеры могут удалить архив. Для больших файлов лучше использовать компьютер.</footer>
 <script id="worker" type="text/plain">
 __CORE__
-self.onmessage=({data:{input,cover,name,read}})=>{
+self.onmessage=({data:{input,cover,name,read,method}})=>{
  try{
    const cb=stage=>(i,n)=>self.postMessage({stage,pct:Math.floor(100*i/n)});
    if(read){
      const x=unpack(input,cb('Извлечение'));
      self.postMessage({output:x.data,filename:x.filename,algo:x.codec},[x.data.buffer]);
    }else{
-     const output=pack(input,name,cover,cb('Сжатие'));
+     const output=pack(input,name,cover,cb('Сжатие'),method);
      const result=unpack(output,cb('Побайтовая проверка'));
      check(same(input,result.data),'Ошибка контрольного сравнения');
      self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',algo:result.codec},[output.buffer]);
@@ -47,6 +48,10 @@ function mode(v){
 $('open').onclick=()=>mode(true);$('pack').onclick=()=>mode(false);
 $('src').onchange=$('cover').onchange=$('stop').onclick=reset;
 function fail(msg){reset();$('state').className='error';$('state').textContent=msg}
+$('method').onchange=()=>{
+ reset();
+ $('help').textContent=$('method').value==='NP1'?'Архив открывается в версиях 0.1 и 0.2.':'Экспериментальный режим. Для чтения сжатого архива нужна версия 0.2.';
+};
 $('go').onclick=async()=>{
  reset();
  const file=$('src').files[0],image=read?null:$('cover').files[0];
@@ -72,7 +77,7 @@ $('go').onclick=async()=>{
    };
    const input=new Uint8Array(await file.arrayBuffer()),cover=image?new Uint8Array(await image.arrayBuffer()):null;
    if(task!==job)return;
-   job.postMessage({input,cover,name:file.name,read},cover?[input.buffer,cover.buffer]:[input.buffer]);
+   job.postMessage({input,cover,name:file.name,read,method:$('method').value},cover?[input.buffer,cover.buffer]:[input.buffer]);
  }catch(e){if(!job||task===job)fail(e.message)}
 };
 </script></html>

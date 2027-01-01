@@ -1,5 +1,6 @@
 'use strict';
 const neural=require('./neural.cjs');
+const match=require('./match.cjs');
 const LIMIT=128000000, PNGMAX=32000000;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const crcTable=Uint32Array.from({length:256},(_,x)=>{
@@ -22,12 +23,12 @@ function same(a,b){
   for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
   return true;
 }
-function packet(input,compressed,filename,force=false){
+function packet(input,compressed,filename,force=false,codec=1){
   const name=encoder.encode(filename);
   check(input.length<=LIMIT&&name.length>0&&name.length<=1024,'Размер или имя вне допустимых пределов');
   const use=force||compressed.length<input.length;
   const h=new Uint8Array(15),d=view(h);
-  h.set(encoder.encode('NPA1'));h[4]=+use;
+  h.set(encoder.encode('NPA1'));h[4]=use?codec:0;
   d.setUint32(5,input.length);d.setUint32(9,crc(input));d.setUint16(13,name.length);
   const bytes=join(h,name,use?compressed:input,new Uint8Array(4));
   view(bytes).setUint32(bytes.length-4,crc(bytes.subarray(0,-4)));
@@ -66,23 +67,24 @@ function parse(file){
   const b=file[0]===137?splitPNG(file).payload:file;
   check(b&&b.length>=20&&decoder.decode(b.subarray(0,4))==='NPA1','Архив NeuroPixel не найден');
   const d=view(b),size=d.getUint32(5),nameSize=d.getUint16(13);
-  check(size<=LIMIT&&nameSize&&nameSize<=1024&&19+nameSize<=b.length&&b[4]<=1);
+  check(size<=LIMIT&&nameSize&&nameSize<=1024&&19+nameSize<=b.length&&b[4]<=2);
   check(d.getUint32(b.length-4)===crc(b.subarray(0,-4)),'Архив повреждён (CRC)');
   const filename=decoder.decode(b.subarray(15,15+nameSize));
   const bytes=b.subarray(15+nameSize,-4);
   check(b[4]?bytes.length>=4&&bytes.length<=2*size+16:bytes.length===size);
-  return {filename,bytes,size,codec:b[4]?'NP1':'RAW',checksum:d.getUint32(9)};
+  return {filename,bytes,size,codec:['RAW','NP1','NP1-M'][b[4]],checksum:d.getUint32(9)};
 }
 function unpack(file,progress){
   const info=parse(file);
-  const data=info.codec==='NP1'?neural(info.bytes,info.size,progress):info.bytes;
+  const data=info.codec==='RAW'?info.bytes:(info.codec==='NP1'?neural:match)(info.bytes,info.size,progress);
   check(info.checksum===crc(data),'Результат не прошёл контроль CRC');
   return {data,filename:info.filename,codec:info.codec};
 }
-function pack(input,name,cover,progress){
+function pack(input,name,cover,progress,mode='NP1'){
+  check(mode==='NP1'||mode==='NP1-M','Неизвестный режим');
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  const coded=neural(input,undefined,progress);
-  const archive=packet(input,coded,name);
+  const coded=(mode==='NP1'?neural:match)(input,undefined,progress);
+  const archive=packet(input,coded,name,false,mode==='NP1'?1:2);
   return cover?wrap(cover,archive):archive;
 }
 module.exports={pack,unpack,parse,wrap,packet,same,crc};

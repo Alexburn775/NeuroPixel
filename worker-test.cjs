@@ -11,8 +11,8 @@ function processFile(data){
 }
 const cover=new Uint8Array(fs.readFileSync('lake.png'));
 for(const input of [new Uint8Array(),new Uint8Array(100000),new Uint8Array(require('crypto').randomBytes(1024))]){
-  for(const image of [null,cover]){
-    const archive=processFile({input,name:'Архив тест 🚀',cover:image,read:false});
+  for(const method of ["NP1","NP1-M"]) for(const image of [null,cover]){
+    const archive=processFile({input,name:'Архив тест 🚀',cover:image,read:false,method});
     const result=processFile({input:archive,read:true});
     assert.deepEqual(result,input);assert.equal(last.filename,'Архив тест 🚀');
   }

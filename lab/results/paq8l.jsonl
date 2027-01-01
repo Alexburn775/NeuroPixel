@@ -1,0 +1,11 @@
+{"file": "alice29.txt", "codec": "PAQ8L-5", "n": 152089, "m": 35040, "enc": 14.964358, "dec": 14.740293, "sha": "7467306ee0feed4971260f3c87421154a05be571d944e9cb021a5713700c38f0", "match": true}
+{"file": "asyoulik.txt", "codec": "PAQ8L-5", "n": 125179, "m": 33042, "enc": 16.589831, "dec": 17.157531, "sha": "eaa3526fe53859f34ecdf255712f9ecf0b2c903451d4755b2edaa2e2599cb0fc", "match": true}
+{"file": "cp.html", "codec": "PAQ8L-5", "n": 24603, "m": 5887, "enc": 3.633343, "dec": 3.038804, "sha": "e0cd21cef5b6c4069461e949be100080c3ce887de6f1dd8626c480528efaaf61", "match": true}
+{"file": "fields.c", "codec": "PAQ8L-5", "n": 11150, "m": 2233, "enc": 1.035627, "dec": 1.400674, "sha": "85d73e354cc50cec76cb5a50537cf8dc035f8cbb8480f9e1cbe2f7d6c23393c7", "match": true}
+{"file": "grammar.lsp", "codec": "PAQ8L-5", "n": 3721, "m": 963, "enc": 0.540314, "dec": 0.476531, "sha": "1b0805dfc0ae706b35aac2bb4e15f02485efd24dda5dbd29de7b2f84d1a88c15", "match": true}
+{"file": "kennedy.xls", "codec": "PAQ8L-5", "n": 1029744, "m": 11765, "enc": 123.662087, "dec": 85.232914, "sha": "9af47239ca29dfe20e633f80bbbb9a4cc9783d0803d7b2b5626f42e4c3790420", "match": true}
+{"file": "lcet10.txt", "codec": "PAQ8L-5", "n": 426754, "m": 83912, "enc": 84.707975, "dec": 53.256975, "sha": "5314ba1dbb03f471df88bec6cd120a938ef60d0fd3511c5c1dce61bf7463245f", "match": true}
+{"file": "plrabn12.txt", "codec": "PAQ8L-5", "n": 481861, "m": 121942, "enc": 103.664718, "dec": 72.192765, "sha": "07e2e0b461af78c7c647cb53dab39de560198e16f799b4516eccf0fbd69f764c", "match": true}
+{"file": "ptt5", "codec": "PAQ8L-5", "n": 513216, "m": 22534, "enc": 105.003683, "dec": 61.744405, "sha": "0ec3a75089bb52342813496b17e51377bc9eba3cb519a444d67025354841d650", "match": true}
+{"file": "sum", "codec": "PAQ8L-5", "n": 38240, "m": 7521, "enc": 9.437897, "dec": 10.517672, "sha": "ee5733cd76ecc2f9d8ff156adc3c02a7a851051dcf43a2d56ff4ee4ff606bdb3", "match": true}
+{"file": "xargs.1", "codec": "PAQ8L-5", "n": 4227, "m": 1414, "enc": 1.195585, "dec": 1.467358, "sha": "c58aeb5d2d1e12751d47e7412b45784405fc30a5671b03d480fa05776e183619", "match": true}
