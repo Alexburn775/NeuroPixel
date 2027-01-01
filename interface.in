@@ -7,22 +7,30 @@ summary{cursor:pointer;font-weight:600}#segments{font-size:14px;max-height:300px
 #segments div{padding:9px 0;border-bottom:1px solid #dfe4ec}#segments small{display:block;font-variant-numeric:tabular-nums}
 #map{display:flex;height:9px;border-radius:6px;overflow:hidden;margin:12px 0 2px}
 #map span{border-right:1px solid white}#map span:last-child{border:0}
-</style><header><b>NeuroPixel</b><small>Офлайн · 0.4</small></header>
+#coverage{display:flex;height:12px;border-radius:4px;overflow:hidden;margin:16px 0}
+#totals div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;padding:4px 0}
+#totals b{font-variant-numeric:tabular-nums}#totals span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--tone);margin-right:7px}
+#changes{margin:8px 0 0;display:block}
+</style><header><b>NeuroPixel</b><small>Офлайн · 0.5</small></header>
 <main><nav><button id="pack" class="active">Сжать</button><button id="open">Извлечь</button></nav>
 <label id="label" for="src">Файл до 128 МБ</label><input id="src" type="file">
 <div id="pic"><label for="method">Метод сжатия</label><select id="method">
 <option value="AUTO">Авто · по содержимому</option>
+<option value="DEDUP">DEDUP · похожие фрагменты</option>
 <option value="MIX">MIX · сжатие по участкам</option>
 <option value="MAX">MAX · расширенный перебор</option>
 <option value="PCE">PCE · табличные журналы</option>
 <option value="NP2">NP2 · текст и WebAssembly</option>
 <option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option></select>
-<small id="help">Сравнивает сжатие файла целиком и по участкам. Для MIX нужна версия 0.4.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
+<small id="help">Сравнивает сжатие целого файла, MIX и поиск повторов. Для DEDUP нужна версия 0.5.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
 <small>С фотографией получится PNG со встроенным архивом. Без неё — отдельный файл NPA.</small></div>
 <div class="line"><button id="go">Сжать и проверить</button><button id="stop" hidden>Отмена</button></div>
 <progress id="bar" hidden max="100" value="0"></progress>
 <p role="status" id="state"></p><details id="parts" hidden><summary id="summary"></summary><div id="map" aria-hidden="true"></div><div id="segments"></div>
 <small>Размеры потоков без заголовков. REF указывает на ранее сохранённый участок.</small></details>
+<details id="duplicates" hidden><summary>Как восстановлен файл</summary>
+<div id="coverage" aria-hidden="true"></div><div id="totals"></div>
+<small id="changes"></small><small>Показаны объёмы исходных данных. На размер архива также влияют ссылки, поправки и заголовки.</small></details>
 <a id="save" hidden>Скачать</a></main>
 <footer>Файлы остаются на устройстве. Данные не шифруются. Передавайте PNG как документ или в ZIP. Редакторы и мессенджеры могут удалить архив. Для больших файлов лучше использовать компьютер.</footer>
 <script id="worker" type="text/plain">
@@ -32,12 +40,12 @@ self.onmessage=({data:{input,cover,name,read,method}})=>{
    const cb=stage=>(i,n,part)=>self.postMessage({stage:part||stage,pct:Math.floor(100*i/n)});
    if(read){
      const x=unpack(input,cb('Извлечение'));
-     self.postMessage({output:x.data,filename:x.filename,algo:x.codec,segments:x.segments},[x.data.buffer]);
+     self.postMessage({output:x.data,filename:x.filename,algo:x.codec,segments:x.segments,dedup:x.dedup},[x.data.buffer]);
    }else{
      const output=pack(input,name,cover,cb('Сжатие'),method);
      const result=unpack(output,cb('Побайтовая проверка'));
      check(same(input,result.data),'Ошибка контрольного сравнения');
-     self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',kind:inspect(input).type,algo:result.codec,segments:result.segments},[output.buffer]);
+     self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',kind:inspect(input).type,algo:result.codec,segments:result.segments,dedup:result.dedup},[output.buffer]);
    }
  }catch(e){self.postMessage({err:e.message})}
 }
@@ -49,6 +57,7 @@ let read=false,task=null,download=null;
 function reset(){
  if(task)task.terminate();task=null;
  if(download)URL.revokeObjectURL(download);download=null;
+ $('duplicates').open=false;$('duplicates').hidden=true;
  $('parts').open=false;$('parts').hidden=$('save').hidden=$('bar').hidden=$('stop').hidden=true;
  $('state').textContent='';$('state').className='';$('go').disabled=false;
 }
@@ -64,9 +73,10 @@ function fail(msg){reset();$('state').className='error';$('state').textContent=m
 $('method').onchange=()=>{
  reset();
  $('help').textContent={
-   AUTO:'Сравнивает сжатие файла целиком и по участкам. Для MIX нужна версия 0.4.',
+   AUTO:'Сравнивает сжатие целого файла, MIX и поиск повторов. Для DEDUP нужна версия 0.5.',
+   DEDUP:'Хранит ссылки и поправки к похожим фрагментам. Подходит для нескольких версий данных в одном файле.',
    MIX:'Подбирает преобразования и кодеки отдельно для каждого участка. Для чтения нужна версия 0.4.',
-   MAX:'Сравнивает все базовые методы с расширенным выбором цепочек MIX. Самый долгий режим.',
+   MAX:'Сравнивает базовые методы, расширенный MIX и поиск повторов. Самый долгий режим.',
    NP1:'Подходит для читателей версии 0.1 и новее.',
    'NP1-M':'Поиск повторов. Для извлечения нужна версия 0.2 или новее.',
    PCE:'Для строк с повторяющейся структурой. Если метод не подходит, сохраняет исходные байты.',
@@ -94,6 +104,23 @@ $('go').onclick=async()=>{
      $('state').textContent=(read?'CRC совпала. Исходное имя: '+JSON.stringify(d.filename):d.kind+' · побайтовое сравнение пройдено.')+'\n'+d.algo+' · '+fmt(file.size)+' → '+fmt(bytes)+(!read?'\n'+(bytes<=10000000?'Укладывается в 10 МБ':'Превышает 10 МБ'):'');
      if(!read && d.algo==='RAW')$('state').textContent+='\nRAW · сохранено без сжатия.';
      if(!read && ['NP2','PCE'].includes(d.algo))$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.3.';
+     if(d.dedup){
+       if(!read)$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.5.';
+       const r=d.dedup;
+       $('duplicates').hidden=false;
+       $('totals').replaceChildren();$('coverage').replaceChildren();
+       for(const [caption,value,tone] of [
+         ['Без ссылки',r.literal,'#567098'],['Точные копии',r.exact,'#00755b'],
+         ['Копии с правками',r.patched,'#a2520b']]){
+         const line=document.createElement('div'),label=document.createElement('span');
+         const number=document.createElement('b'),bar=document.createElement('span');
+         label.textContent=caption;label.style.setProperty('--tone',tone);
+         number.textContent=fmt(value);line.append(label,number);$('totals').append(line);
+         bar.style.flex=String(value);bar.style.background=tone;$('coverage').append(bar);
+       }
+       $('changes').textContent='Ссылок — '+(r.copies+r.patches).toLocaleString('ru-RU')+
+          '. Исправлено '+fmt(r.changes)+'. Дополнительное сжатие — '+(r.backend==='RAW'?'нет':r.backend)+'.';
+     }
      if(d.segments){
        if(!read)$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.4.';
        $('parts').hidden=false;

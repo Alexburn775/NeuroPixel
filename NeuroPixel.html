@@ -7,22 +7,30 @@ summary{cursor:pointer;font-weight:600}#segments{font-size:14px;max-height:300px
 #segments div{padding:9px 0;border-bottom:1px solid #dfe4ec}#segments small{display:block;font-variant-numeric:tabular-nums}
 #map{display:flex;height:9px;border-radius:6px;overflow:hidden;margin:12px 0 2px}
 #map span{border-right:1px solid white}#map span:last-child{border:0}
-</style><header><b>NeuroPixel</b><small>Офлайн · 0.4</small></header>
+#coverage{display:flex;height:12px;border-radius:4px;overflow:hidden;margin:16px 0}
+#totals div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;padding:4px 0}
+#totals b{font-variant-numeric:tabular-nums}#totals span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--tone);margin-right:7px}
+#changes{margin:8px 0 0;display:block}
+</style><header><b>NeuroPixel</b><small>Офлайн · 0.5</small></header>
 <main><nav><button id="pack" class="active">Сжать</button><button id="open">Извлечь</button></nav>
 <label id="label" for="src">Файл до 128 МБ</label><input id="src" type="file">
 <div id="pic"><label for="method">Метод сжатия</label><select id="method">
 <option value="AUTO">Авто · по содержимому</option>
+<option value="DEDUP">DEDUP · похожие фрагменты</option>
 <option value="MIX">MIX · сжатие по участкам</option>
 <option value="MAX">MAX · расширенный перебор</option>
 <option value="PCE">PCE · табличные журналы</option>
 <option value="NP2">NP2 · текст и WebAssembly</option>
 <option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option></select>
-<small id="help">Сравнивает сжатие файла целиком и по участкам. Для MIX нужна версия 0.4.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
+<small id="help">Сравнивает сжатие целого файла, MIX и поиск повторов. Для DEDUP нужна версия 0.5.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
 <small>С фотографией получится PNG со встроенным архивом. Без неё — отдельный файл NPA.</small></div>
 <div class="line"><button id="go">Сжать и проверить</button><button id="stop" hidden>Отмена</button></div>
 <progress id="bar" hidden max="100" value="0"></progress>
 <p role="status" id="state"></p><details id="parts" hidden><summary id="summary"></summary><div id="map" aria-hidden="true"></div><div id="segments"></div>
 <small>Размеры потоков без заголовков. REF указывает на ранее сохранённый участок.</small></details>
+<details id="duplicates" hidden><summary>Как восстановлен файл</summary>
+<div id="coverage" aria-hidden="true"></div><div id="totals"></div>
+<small id="changes"></small><small>Показаны объёмы исходных данных. На размер архива также влияют ссылки, поправки и заголовки.</small></details>
 <a id="save" hidden>Скачать</a></main>
 <footer>Файлы остаются на устройстве. Данные не шифруются. Передавайте PNG как документ или в ZIP. Редакторы и мессенджеры могут удалить архив. Для больших файлов лучше использовать компьютер.</footer>
 <script id="worker" type="text/plain">
@@ -721,6 +729,175 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
   return {encode,decode,describe,ranges,delta};
 }
 return createMix;})();
+const createDedup=(()=>{'use strict';
+// D5 is a per-file stream. Only offsets into already reconstructed data
+// may be referenced. A fresh index is built for each compression call.
+function createDedup({match,inspect}){
+  const HEAD=28, MIN=24, RUN=1<<20, MAX=128000000;
+  const view=a=>new DataView(a.buffer,a.byteOffset,a.byteLength);
+  function valid(ok){if(!ok)throw Error('Повреждён поток DEDUP');}
+
+  function describe(a,n){
+    valid(a.length>HEAD && a.length<n && n<=MAX);
+    const v=view(a);
+    valid(v.getUint16(0)===0x4435 && a[2]===1 && (a[3]===0||a[3]===2));
+    const stream=v.getUint32(4),literal=v.getUint32(8),exact=v.getUint32(12);
+    const changes=v.getUint32(16),copies=v.getUint32(20),patches=v.getUint32(24);
+    const patched=n-literal-exact;
+    valid(stream>0 && stream<=n-HEAD && (a[3]?a.length-HEAD>=4 && a.length-HEAD<stream:a.length-HEAD===stream));
+    valid(literal>0 && literal<stream && patched>=0 && copies+patches>0);
+    valid(copies*MIN<=exact && exact<=copies*RUN && patches*MIN<=patched && patched<=patches*RUN);
+    valid(changes>=patches && changes<=patched && changes*2<=stream);
+    return {literal,exact,patched,changes,copies,patches,stream,backend:a[3]?'NP1-M':'RAW'};
+  }
+
+  function encode(a,progress,best=0){
+    const n=a.length;
+    if(n<HEAD+MIN+2)return null;
+    // Two positions per bucket: retain a distant candidate as well as a recent one.
+    // Index every 16th byte but probe at every byte to allow unaligned matches.
+    const bits=Math.max(10,Math.min(22,Math.ceil(Math.log2(n/8))));
+    const first=new Uint32Array(1<<bits),last=new Uint32Array(1<<bits);
+    const input=view(a),body=new Uint8Array(n-HEAD);
+    let pos=0,literal=0,exact=0,changes=0,copies=0,patches=0;
+    function put(x){
+      while(x>=128){body[pos++]=(x&127)|128;x>>>=7;}
+      body[pos++]=x;
+    }
+    function key(i){
+      const h=Math.imul(input.getUint32(i,true),0x9e3779b1)^Math.imul(input.getUint32(i+4,true),0x85ebca6b);
+      return Math.imul(h^(h>>>16),0xc2b2ae35)>>>(32-bits);
+    }
+    function index(i,h){
+      if(!first[h])first[h]=i+1;
+      last[h]=i+1;
+    }
+    function emit(a0,b0){
+      const len=b0-a0;
+      if(!len)return true;
+      put(len*4);literal+=len;
+      if(pos+len>=body.length)return false;
+      body.set(a.subarray(a0,b0),pos);pos+=len;return true;
+    }
+    function equal8(i,j){
+      return input.getUint32(i)===input.getUint32(j) && input.getUint32(i+4)===input.getUint32(j+4);
+    }
+    function prefix(i,j){
+      if(j<0 || !equal8(i,j) || !equal8(i+8,j+8) || !equal8(i+16,j+16))return 0;
+      let k=MIN;
+      const limit=Math.min(n-i,RUN);
+      while(k<limit && a[i+k]===a[j+k])k++;
+      return k;
+    }
+    let i=0,plain=0,nextProgress=0;
+    while(i+MIN<=n){
+      if(i>=nextProgress){
+        if(progress)progress(i,n,'Поиск повторов');
+        nextProgress=i+262144;
+      }
+      const h=key(i),old=first[h]-1,recent=last[h]-1;
+      let src=recent,len=prefix(i,recent);
+      if(old!==recent && len<RUN){
+        const alt=prefix(i,old);
+        if(alt>len){len=alt;src=old;}
+      }
+      if(!len){
+        if((i&15)===0)index(i,h);
+        i++;continue;
+      }
+      const anchor=i,distance=i-src;
+      // Recover the unindexed bytes before a matched anchor.
+      while(i>plain && src>0 && len<RUN && a[i-1]===a[src-1]){i--;src--;len++;}
+      if(!emit(plain,i))return null;
+      const limit=Math.min(n-i,RUN);
+      let edits=0;
+      // Bridge a burst of up to four changed bytes only if eight exact bytes follow.
+      while(len+9<=limit){
+        let skip=1;
+        while(skip<=4 && len+skip+8<=limit && !equal8(i+len+skip,src+len+skip))skip++;
+        if(skip>4 || len+skip+8>limit)break;
+        for(let k=0;k<skip;k++)if(a[i+len+k]!==a[src+len+k])edits++;
+        len+=skip+8;
+        while(len<limit && a[i+len]===a[src+len])len++;
+      }
+      put(len*4+(edits?2:1));put(distance);
+      if(edits){
+        patches++;changes+=edits;put(edits);
+        let cursor=0;
+        for(let k=0;k<len;k++)if(a[i+k]!==a[src+k]){
+          put(k-cursor);body[pos++]=a[i+k];cursor=k+1;
+        }
+      }else{copies++;exact+=len;}
+      if(pos>=body.length)return null;
+      i+=len;plain=i;
+      for(let j=(anchor+15)&~15;j<i && j+8<=n;j+=16)index(j,key(j));
+    }
+    if(!copies&&!patches || !emit(plain,n) || pos>=body.length)return null;
+    let data=body.subarray(0,pos),backend=0;
+    // Optional second pass only for plausible gains over the current whole-file result.
+    if(best && pos<=n*0.85 && pos>=4096){
+      const sample=inspect(data).sample;
+      const trial=match(sample);
+      if(trial.length<sample.length && trial.length*pos/sample.length+HEAD<best*1.05){
+        const coded=sample===data?trial:match(data,undefined,progress);
+        if(coded.length<pos){data=coded;backend=2;}
+      }
+    }
+    const result=new Uint8Array(HEAD+data.length),v=view(result);
+    v.setUint16(0,0x4435);result[2]=1;result[3]=backend;
+    [pos,literal,exact,changes,copies,patches].forEach((value,k)=>v.setUint32(4+k*4,value));
+    result.set(data,HEAD);
+    return result;
+  }
+
+  function decode(a,n,progress){
+    const meta=describe(a,n),payload=a.subarray(HEAD);
+    const data=a[3]?match(payload,meta.stream,progress):payload;
+    const out=new Uint8Array(n);
+    let pos=0,w=0,literal=0,exact=0,changes=0,copies=0,patches=0,nextProgress=0;
+    function get(){
+      let value=0;
+      for(let shift=0;shift<=28;shift+=7){
+        valid(pos<data.length);
+        const b=data[pos++];
+        value+=(b&127)*2**shift;
+        if(b<128){valid(!shift || b!==0);return value;}
+      }
+      throw Error('Некорректная длина DEDUP');
+    }
+    while(pos<data.length){
+      if(w>=nextProgress){if(progress)progress(w,n,'Восстановление повторов');nextProgress=w+262144;}
+      const tag=get(),kind=tag%4,len=Math.floor(tag/4);
+      valid(len>0 && len<=n-w && kind!==3);
+      if(!kind){
+        valid(len<=data.length-pos);
+        out.set(data.subarray(pos,pos+len),w);pos+=len;w+=len;literal+=len;
+        continue;
+      }
+      const distance=get();
+      valid(len>=MIN && len<=RUN && distance>0 && distance<=w);
+      const end=w+len;
+      if(kind===1){copies++;exact+=len;}
+      else{
+        const edits=get();patches++;changes+=edits;
+        valid(edits>0 && edits<=len && edits*2<=data.length-pos);
+        for(let k=0;k<edits;k++){
+          const stop=w+get();
+          valid(stop<end && pos<data.length);
+          // Sequential copies also support overlapping runs and their corrections.
+          while(w<stop){out[w]=out[w-distance];w++;}
+          const value=data[pos++];valid(value!==out[w-distance]);out[w++]=value;
+        }
+      }
+      while(w<end){out[w]=out[w-distance];w++;}
+    }
+    valid(w===n && literal===meta.literal && exact===meta.exact && changes===meta.changes &&
+      copies===meta.copies && patches===meta.patches);
+    return out;
+  }
+  return {encode,decode,describe};
+}
+return createDedup;})();
 const LIMIT=128000000, PNGMAX=32000000;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const crcTable=Uint32Array.from({length:256},(_,x)=>{
@@ -792,23 +969,26 @@ function parse(file){
   const filename=decoder.decode(b.subarray(15,15+nameSize));
   const bytes=b.subarray(15+nameSize,-4);
   check(b[4]?bytes.length>=4&&bytes.length<=2*size+16:bytes.length===size);
-  return {filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
+  const info={filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
+  if(info.codec==='DEDUP')info.dedup=dedup.describe(bytes,size);
+  return info;
 }
 const mix=createMix({pce,dictionary,match,neural,np2,crc,same,inspect});
-const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX'];
-const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode};
+const dedup=createDedup({match,inspect});
+const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX','DEDUP'];
+const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode,DEDUP:dedup.decode};
 function unpack(file,progress){
   const info=parse(file);
   const data=info.codec==='RAW'?info.bytes:algorithms[info.codec](info.bytes,info.size,progress);
   check(info.checksum===crc(data),'Результат не прошёл контроль CRC');
-  return {data,filename:info.filename,codec:info.codec,segments:segments(info)};
+  return {data,filename:info.filename,codec:info.codec,segments:segments(info),dedup:info.dedup};
 }
 function segments(info){
   return info.codec==='MIX'?mix.describe(info.bytes,info.size):undefined;
 }
 function pack(input,name,cover,progress,mode='AUTO'){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  check(['AUTO','MAX','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
+  check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
   let chosen='RAW', best=input, initialPce;
   function trial(method,bytes,cb){
     if(method==='NP2' && mode!=='NP2' && typeof WebAssembly==='undefined')return null;
@@ -843,10 +1023,15 @@ function pack(input,name,cover,progress,mode='AUTO'){
         if(pick!=='RAW' && min*input.length<best.length*sample.length)consider(pick);
       }
     }
-  }else if(mode!=='MIX')consider(mode);
+  }else if(mode!=='MIX' && mode!=='DEDUP')consider(mode);
   if(['AUTO','MIX','MAX'].includes(mode) && input.length>=256){
     const chain=mix.encode(input,progress,{whole:mode!=='MIX',deep:mode==='MAX',initialPce});
     if(chain && chain.length<best.length){chosen='MIX';best=chain;}
+  }
+  // Compare the entire new payload (including its 28-byte header) with 0.4.
+  if(['AUTO','MAX','DEDUP'].includes(mode) && best.length>28){
+    const candidate=dedup.encode(input,progress,mode==='DEDUP'?0:best.length);
+    if(candidate && candidate.length<best.length){chosen='DEDUP';best=candidate;}
   }
   const archive=packet(input,best,name,false,codecs.indexOf(chosen));
   return cover?wrap(cover,archive):archive;
@@ -857,12 +1042,12 @@ self.onmessage=({data:{input,cover,name,read,method}})=>{
    const cb=stage=>(i,n,part)=>self.postMessage({stage:part||stage,pct:Math.floor(100*i/n)});
    if(read){
      const x=unpack(input,cb('Извлечение'));
-     self.postMessage({output:x.data,filename:x.filename,algo:x.codec,segments:x.segments},[x.data.buffer]);
+     self.postMessage({output:x.data,filename:x.filename,algo:x.codec,segments:x.segments,dedup:x.dedup},[x.data.buffer]);
    }else{
      const output=pack(input,name,cover,cb('Сжатие'),method);
      const result=unpack(output,cb('Побайтовая проверка'));
      check(same(input,result.data),'Ошибка контрольного сравнения');
-     self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',kind:inspect(input).type,algo:result.codec,segments:result.segments},[output.buffer]);
+     self.postMessage({output,filename:cover?'NeuroPixel.png':'NeuroPixel.npa',kind:inspect(input).type,algo:result.codec,segments:result.segments,dedup:result.dedup},[output.buffer]);
    }
  }catch(e){self.postMessage({err:e.message})}
 }
@@ -874,6 +1059,7 @@ let read=false,task=null,download=null;
 function reset(){
  if(task)task.terminate();task=null;
  if(download)URL.revokeObjectURL(download);download=null;
+ $('duplicates').open=false;$('duplicates').hidden=true;
  $('parts').open=false;$('parts').hidden=$('save').hidden=$('bar').hidden=$('stop').hidden=true;
  $('state').textContent='';$('state').className='';$('go').disabled=false;
 }
@@ -889,9 +1075,10 @@ function fail(msg){reset();$('state').className='error';$('state').textContent=m
 $('method').onchange=()=>{
  reset();
  $('help').textContent={
-   AUTO:'Сравнивает сжатие файла целиком и по участкам. Для MIX нужна версия 0.4.',
+   AUTO:'Сравнивает сжатие целого файла, MIX и поиск повторов. Для DEDUP нужна версия 0.5.',
+   DEDUP:'Хранит ссылки и поправки к похожим фрагментам. Подходит для нескольких версий данных в одном файле.',
    MIX:'Подбирает преобразования и кодеки отдельно для каждого участка. Для чтения нужна версия 0.4.',
-   MAX:'Сравнивает все базовые методы с расширенным выбором цепочек MIX. Самый долгий режим.',
+   MAX:'Сравнивает базовые методы, расширенный MIX и поиск повторов. Самый долгий режим.',
    NP1:'Подходит для читателей версии 0.1 и новее.',
    'NP1-M':'Поиск повторов. Для извлечения нужна версия 0.2 или новее.',
    PCE:'Для строк с повторяющейся структурой. Если метод не подходит, сохраняет исходные байты.',
@@ -919,6 +1106,23 @@ $('go').onclick=async()=>{
      $('state').textContent=(read?'CRC совпала. Исходное имя: '+JSON.stringify(d.filename):d.kind+' · побайтовое сравнение пройдено.')+'\n'+d.algo+' · '+fmt(file.size)+' → '+fmt(bytes)+(!read?'\n'+(bytes<=10000000?'Укладывается в 10 МБ':'Превышает 10 МБ'):'');
      if(!read && d.algo==='RAW')$('state').textContent+='\nRAW · сохранено без сжатия.';
      if(!read && ['NP2','PCE'].includes(d.algo))$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.3.';
+     if(d.dedup){
+       if(!read)$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.5.';
+       const r=d.dedup;
+       $('duplicates').hidden=false;
+       $('totals').replaceChildren();$('coverage').replaceChildren();
+       for(const [caption,value,tone] of [
+         ['Без ссылки',r.literal,'#567098'],['Точные копии',r.exact,'#00755b'],
+         ['Копии с правками',r.patched,'#a2520b']]){
+         const line=document.createElement('div'),label=document.createElement('span');
+         const number=document.createElement('b'),bar=document.createElement('span');
+         label.textContent=caption;label.style.setProperty('--tone',tone);
+         number.textContent=fmt(value);line.append(label,number);$('totals').append(line);
+         bar.style.flex=String(value);bar.style.background=tone;$('coverage').append(bar);
+       }
+       $('changes').textContent='Ссылок — '+(r.copies+r.patches).toLocaleString('ru-RU')+
+          '. Исправлено '+fmt(r.changes)+'. Дополнительное сжатие — '+(r.backend==='RAW'?'нет':r.backend)+'.';
+     }
      if(d.segments){
        if(!read)$('state').textContent+='\nДля извлечения нужна NeuroPixel 0.4.';
        $('parts').hidden=false;

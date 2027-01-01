@@ -18,7 +18,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
         grab.value.save_as(name)
     for width in [390,1280]:
         p.set_viewport_size(dict(width=width,height=820))
-        for mode in ['NP1','NP1-M','NP2','PCE','AUTO','MAX','MIX']:
+        for mode in ['NP1','NP1-M','NP2','PCE','AUTO','MAX','MIX','DEDUP']:
             original=(b''.join(f'{i},sensor=04,voltage={i%31}.0\r\n'.encode() for i in range(600))
                       if mode in ('PCE','AUTO') else ('Привет, мир! '*500).encode())
             src.write_bytes(original)
@@ -34,6 +34,9 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
                 if mode=='MIX':
                     p.click('#summary')
                     assert p.locator('#segments div').count()>=1
+                if mode=='DEDUP':
+                    p.click('#duplicates summary')
+                    assert p.locator('#totals div').count()==3
                 assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 p.click('#open');p.set_input_files('#src',f);p.click('#go')
                 out=Path(work)/'out'
@@ -51,6 +54,14 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as work:
     assert p.locator('#segments div').count()==4 and 'REF #2' in p.inner_text('#segments')
     assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
     print('Node to browser demo PASS')
+    p.click('#open');p.set_input_files('#src',base/'Demo-DEDUP.npa');p.click('#go')
+    sample=Path(work)/'splice.bin'
+    save(sample)
+    assert hashlib.sha256(sample.read_bytes()).hexdigest()=='5ea4e842b77d795c41a0c5be21d408b0790a231bd6b58b3ef347d1fcf55b0f38'
+    p.click('#duplicates summary')
+    assert '263' in p.inner_text('#changes') and not p.is_visible('#parts')
+    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    print('DEDUP demo PASS')
     p.click('#open');p.set_input_files('#src',base/'lake.png');p.click('#go')
     p.wait_for_selector('#state.error')
     assert not p.is_visible('#save')

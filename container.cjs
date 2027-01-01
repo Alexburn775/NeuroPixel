@@ -6,6 +6,7 @@ const np2=require('./np2.cjs');
 const inspect=require('./select.cjs');
 const dictionary=require('./dictionary.cjs');
 const createMix=require('./mix.cjs');
+const createDedup=require('./dedup.cjs');
 const LIMIT=128000000, PNGMAX=32000000;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const crcTable=Uint32Array.from({length:256},(_,x)=>{
@@ -77,23 +78,26 @@ function parse(file){
   const filename=decoder.decode(b.subarray(15,15+nameSize));
   const bytes=b.subarray(15+nameSize,-4);
   check(b[4]?bytes.length>=4&&bytes.length<=2*size+16:bytes.length===size);
-  return {filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
+  const info={filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
+  if(info.codec==='DEDUP')info.dedup=dedup.describe(bytes,size);
+  return info;
 }
 const mix=createMix({pce,dictionary,match,neural,np2,crc,same,inspect});
-const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX'];
-const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode};
+const dedup=createDedup({match,inspect});
+const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX','DEDUP'];
+const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode,DEDUP:dedup.decode};
 function unpack(file,progress){
   const info=parse(file);
   const data=info.codec==='RAW'?info.bytes:algorithms[info.codec](info.bytes,info.size,progress);
   check(info.checksum===crc(data),'Результат не прошёл контроль CRC');
-  return {data,filename:info.filename,codec:info.codec,segments:segments(info)};
+  return {data,filename:info.filename,codec:info.codec,segments:segments(info),dedup:info.dedup};
 }
 function segments(info){
   return info.codec==='MIX'?mix.describe(info.bytes,info.size):undefined;
 }
 function pack(input,name,cover,progress,mode='AUTO'){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  check(['AUTO','MAX','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
+  check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
   let chosen='RAW', best=input, initialPce;
   function trial(method,bytes,cb){
     if(method==='NP2' && mode!=='NP2' && typeof WebAssembly==='undefined')return null;
@@ -128,10 +132,15 @@ function pack(input,name,cover,progress,mode='AUTO'){
         if(pick!=='RAW' && min*input.length<best.length*sample.length)consider(pick);
       }
     }
-  }else if(mode!=='MIX')consider(mode);
+  }else if(mode!=='MIX' && mode!=='DEDUP')consider(mode);
   if(['AUTO','MIX','MAX'].includes(mode) && input.length>=256){
     const chain=mix.encode(input,progress,{whole:mode!=='MIX',deep:mode==='MAX',initialPce});
     if(chain && chain.length<best.length){chosen='MIX';best=chain;}
+  }
+  // Compare the entire new payload (including its 28-byte header) with 0.4.
+  if(['AUTO','MAX','DEDUP'].includes(mode) && best.length>28){
+    const candidate=dedup.encode(input,progress,mode==='DEDUP'?0:best.length);
+    if(candidate && candidate.length<best.length){chosen='DEDUP';best=candidate;}
   }
   const archive=packet(input,best,name,false,codecs.indexOf(chosen));
   return cover?wrap(cover,archive):archive;

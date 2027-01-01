@@ -9,5 +9,6 @@ const core='const weightsTables='+get('tables.json')+';\n'+get('container.cjs')
 .replace("require('./pce.cjs')",()=>codec('pce.cjs','pce'))
 .replace("require('./dictionary.cjs')",()=>codec('dictionary.cjs','dictionary'))
 .replace("require('./mix.cjs')",()=>codec('mix.cjs','createMix'))
+.replace("require('./dedup.cjs')",()=>codec('dedup.cjs','createDedup'))
 .replace("require('./select.cjs')",()=>codec('select.cjs','inspect')).split('module.exports')[0];
 fs.writeFileSync(__dirname+'/NeuroPixel.html',get('interface.in').replace('__CORE__',()=>core));

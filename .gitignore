@@ -5,6 +5,7 @@
 /paq8l-local
 *.npa
 !Demo-MIX.npa
+!Demo-DEDUP.npa
 restored.bin
 
 # Local tooling and credentials

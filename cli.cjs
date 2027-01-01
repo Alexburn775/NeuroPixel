@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const np=require('./container.cjs');
 const args=process.argv.slice(2);
-const modes={'--mix':'MIX','--match':'NP1-M','--np1':'NP1','--np2':'NP2','--pce':'PCE','--max':'MAX','--auto':'AUTO'};
+const modes={'--dedup':'DEDUP','--mix':'MIX','--match':'NP1-M','--np1':'NP1','--np2':'NP2','--pce':'PCE','--max':'MAX','--auto':'AUTO'};
 const mode=Object.hasOwn(modes,args[0])?modes[args.shift()]:'AUTO';
 const [op,src,dst,cover]=args;
 function read(p,limit){
@@ -10,7 +10,7 @@ function read(p,limit){
   return fs.readFileSync(p);
 }
 try {
-  if(!src||!['pack','unpack','info'].includes(op)||(!dst&&op!=='info'))throw Error('node cli.cjs [--auto|--np1|--match|--np2|--pce|--mix|--max] pack INPUT OUTPUT [COVER.png] | unpack ARCHIVE OUTPUT | info ARCHIVE');
+  if(!src||!['pack','unpack','info'].includes(op)||(!dst&&op!=='info'))throw Error('node cli.cjs [--auto|--np1|--match|--np2|--pce|--mix|--dedup|--max] pack INPUT OUTPUT [COVER.png] | unpack ARCHIVE OUTPUT | info ARCHIVE');
   if(dst&&fs.existsSync(dst))throw Error('Выберите новое имя. Файл уже существует.');
   const input=read(src,op==='pack'?128000000:289000000);
   let out;
@@ -22,7 +22,7 @@ try {
   }else if(op==='unpack')out=np.unpack(input).data;
   else{
     const info=np.parse(input),{filename,bytes,size,codec}=info;
-    console.log(JSON.stringify({filename,codec,size,stored:bytes.length,total:input.length,segments:np.segments(info)}));
+    console.log(JSON.stringify({filename,codec,size,stored:bytes.length,total:input.length,segments:np.segments(info),dedup:info.dedup}));
   }
   if(out){
     fs.writeFileSync(dst,out,{flag:'wx'});
