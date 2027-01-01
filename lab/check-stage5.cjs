@@ -41,7 +41,16 @@ for(const a of now){
 }
 const wiki=fast.find(x=>x.name==='enwik8');
 assert.equal(wiki.sha,require('./manifest.json').enwik8.enwik8.sha256);
-const direct=rows('versions-fast')[0];
+const v04=rows('versions04'),v05=rows('versions05'),direct=rows('versions-fast')[0];
+compare(v04,v05);assert(v05[0].total<=direct.total);
+assert.equal(v05[0].sha,direct.sha);
+assert.equal(v04[0].codec,'NP1-M');assert.equal(v05[0].dedup.backend,'NP1-M');
+assert.equal(v05[0].total,7593512);assert.equal(v04[0].total,10193030);
+assert.equal(direct.total,7623843);
+for(const row of [v04[0],v05[0],direct]){
+  assert.equal(row.total,row.cover+row.m+43);assert.equal(row.n,100000000);
+}
+assert.equal(rows('max05')[0].packed,now.find(x=>x.name==='edited').packed);
 for(const [file,row] of [['Demo-DEDUP.npa',fast.find(r=>r.name==='splice')],['Demo-DEDUP-100MB.png',direct]]){
   const b=read('../'+file),u=np.unpack(b);
   assert.equal(b.length,row.total);assert.equal(hash(b),row.packed);
