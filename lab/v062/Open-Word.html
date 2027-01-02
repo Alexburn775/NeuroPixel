@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'">
+<title>NeuroPixel · Извлечение из PNG</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f5;color:#142d37;font:16px/1.5 system-ui,sans-serif}
+main{width:min(590px,94%);margin:7vh auto;padding:clamp(20px,5vw,40px);background:white;border-radius:22px;box-shadow:0 12px 40px #153d4e10}
+header{display:flex;justify-content:space-between;align-items:center;color:#11615f}strong{font-size:20px;letter-spacing:-.7px}small{font-size:13px}
+h1{font-size:clamp(24px,5.5vw,34px);line-height:1.13;letter-spacing:-1px;margin:30px 0 12px}p,footer{color:#48616b}
+button,a{display:inline-block;border:0;border-radius:10px;padding:13px 20px;font:inherit;font-weight:650;cursor:pointer;background:#12675e;color:white;text-decoration:none}
+button:disabled{opacity:.55}button:hover,a:hover{background:#084d47}button:focus-visible,a:focus-visible{outline:3px solid #e8ab57}
+#box{border:2px dashed #abc9c6;border-radius:14px;text-align:center;padding:26px 12px;margin:24px 0 12px;background:#f5fbfa}
+#box.over{border-color:#12675e}#box small{display:block;color:#48616b;margin-top:8px}#status{font-size:15px;overflow-wrap:anywhere}
+img{width:100%;max-height:240px;object-fit:contain;border-radius:12px}code{display:block;overflow-wrap:anywhere;font-size:12px;margin:8px 0 16px}
+footer{border-top:1px solid #e1ecec;margin-top:28px;padding-top:16px;font-size:13px}[hidden]{display:none}
+</style>
+<main><header><strong>NeuroPixel</strong><small>Лаборатория · 0.6.2</small></header>
+<h1>Извлечь документ из PNG</h1>
+<p>Для пробы выберите <b>Demo-Word.png</b> из этой папки. Всё работает локально.</p>
+<div id="box"><input id="file" type="file" accept=".png,image/png" hidden><button id="pick">Выбрать PNG</button><small>или перетащите файл сюда · до 32 МБ</small></div>
+<p id="status" role="status"></p><section id="ok" hidden><img alt="Обложка примера" id="photo" hidden>
+<small>Контрольная сумма SHA-256 совпала</small><code id="digest"></code><a id="save">Сохранить</a></section>
+<footer>Поддерживается только экспериментальный формат NPX2. Для обычных архивов NPA и PNG откройте NeuroPixel.html. Используйте файлы из доверенного источника. Проверка целостности не устанавливает автора.</footer></main>
+<script>
+'use strict';
+// Insert known literals into the original bitstream. Never recompress a ZIP member.
+function assert(ok){if(!ok)throw Error('Invalid DEFLATE instructions');}
+function codes(widths){
+  const count=new Uint16Array(16),next=new Uint32Array(16),entries=new Uint32Array(256);
+  for(const w of widths){assert(w<=15);if(w)count[w]++;}
+  for(let i=1;i<=15;i++){
+    next[i]=(next[i-1]+count[i-1])*2;
+    assert(next[i]+count[i]<=2**i);
+  }
+  for(let i=0;i<256;i++){
+    const w=widths[i];if(!w)continue;
+    let c=next[w]++,rev=0;
+    for(let j=0;j<w;j++){rev=2*rev+(c&1);c>>>=1;}
+    entries[i]=rev*16+w;
+  }
+  return entries;
+}
+function emit(src,recipe,n){
+  const out=new Uint8Array(n),view=new DataView(recipe.buffer,recipe.byteOffset,recipe.byteLength);
+  let p=0,i=0,w=0,bits=0,acc=0,table;
+  function put(value,width){
+    acc|=value<<bits;bits+=width;
+    while(bits>=8){
+      if(w>=n)throw Error('output limit');
+      out[w++]=acc&255;acc>>>=8;bits-=8;
+    }
+  }
+  while(i<recipe.length){
+    const op=recipe[i++];assert(op<=4);
+    if(op===2){
+      assert(i+288<=recipe.length);table=codes(recipe.subarray(i,i+288));i+=288;continue;
+    }
+    const len=view.getUint32(i);i+=4;
+    if(op===0){
+      assert(len<=8192&&i+Math.ceil(len/8)<=recipe.length);
+      for(let j=0;j<len;j+=8){
+        const width=Math.min(8,len-j),value=recipe[i++];
+        if(value>=2**width)throw Error('padding');
+        put(value,width);
+      }
+    }else{
+      const end=p+len;assert(end<=src.length);
+      if(op===1){
+        assert(!bits&&w+len<=n);out.set(src.subarray(p,end),w);w+=len;
+      }else if(op===3){
+        assert(table);
+        for(let j=p;j<end;j++){
+          const v=table[src[j]];if(!v)throw Error('literal');
+          put(v>>>4,v&15);
+        }
+      }
+      p=end;
+    }
+  }
+  assert(!bits&&w===n&&p===src.length);
+  return out;
+};
+// Browser reader for trusted NPX2 files. Deflate the metadata only on the writer.
+const limit=32000000;
+const view=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
+const u32=(a,i)=>view(a).getUint32(i);
+const same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+const sha=async a=>new Uint8Array(await crypto.subtle.digest('SHA-256',a));
+function join(parts){
+  const n=parts.reduce((s,p)=>s+p.length,0);
+  assert(n<=limit);
+  const a=new Uint8Array(n);
+  let i=0;
+  for(const p of parts){a.set(p,i);i+=p.length;}
+  return a;
+}
+const lut=Uint32Array.from({length:256},(_,c)=>{
+  for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);
+  return c;
+});
+function crc(a){
+  let x=-1;
+  for(const v of a)x=(x>>>8)^lut[(v^x)&255];
+  return (~x)>>>0;
+}
+async function inflate(src,len){
+  const stream=new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const out=new Uint8Array(len),reader=stream.getReader();
+  let n=0;
+  while(true){
+    const {value,done}=await reader.read();
+    if(done)break;
+    if(n+value.length>len){await reader.cancel();throw Error('Unexpected size');}
+    out.set(value,n);n+=value.length;
+  }
+  assert(n===len);
+  return out;
+}
+async function readNPX(b){
+  assert(b.length<=limit&&same(b.subarray(0,8),[137,80,78,71,13,10,26,10]));
+  let meta,cover,count=0;
+  const parts=[];
+  for(let i=8;i<b.length;){
+    const end=i+12+u32(b,i),tag=u32(b,i+4);
+    assert(++count<=65536&&end<=b.length&&crc(b.subarray(i+4,end-4))===u32(b,end-4));
+    if(i===8)assert(tag===0x49484452&&end===33);
+    if(tag===0x49444154)parts.push(b.subarray(i+8,end-4));
+    if(tag===0x6e705244){
+      assert(!meta&&end===b.length-12);
+      meta=b.subarray(i+8,end-4);
+      cover=join([b.subarray(0,i),b.subarray(end)]);
+    }
+    if(tag===0x49454e44||end===b.length)assert(tag===0x49454e44&&end===b.length&&end-i===12);
+    i=end;
+  }
+  assert(parts.length&&meta?.length>=86&&u32(meta,0)===0x4e505832);
+  const mode=meta[4],method=meta[5],n=u32(meta,6),pos=u32(meta,10),k=u32(meta,14),r=u32(meta,18);
+  assert(mode<=2&&method<=1&&pos<=r&&r<=n&&n<=limit&&k+r<=limit&&!!mode===!!k);
+  assert(same(await sha(cover),meta.subarray(54,86)));
+  const raw=await inflate(meta.subarray(86),k+r),rest=raw.subarray(k);
+  let doc=rest;
+  if(mode===0)assert(!method&&pos===0&&n===r);
+  if(mode){
+    const cut=4+u32(raw,0);
+    assert(cut<=k&&(mode===2)===(cut>4));
+    if(mode===2){
+      const flat=join(parts),prefix=u32(raw,4),total=u32(raw,8),start=12+4*total;
+      assert(total&&total<=65536&&start+prefix<=cut&&cut+flat.length+8*total-12<=limit);
+      const chunks=[raw.subarray(start,start+prefix)];
+      let offset=0;
+      for(let j=0;j<total;j++){
+        const size=u32(raw,12+4*j);
+        assert(offset+size<=flat.length);
+        const block=new Uint8Array(size+12),v=view(block);
+        v.setUint32(0,size);v.setUint32(4,0x49444154);
+        block.set(flat.subarray(offset,offset+size),8);
+        v.setUint32(size+8,crc(block.subarray(4,-4)));chunks.push(block);offset+=size;
+      }
+      assert(offset===flat.length);
+      chunks.push(raw.subarray(start+prefix,cut));
+      cover=join(chunks);
+    }
+    assert(method||cut===k);
+    const span=method?emit(cover,raw.subarray(cut,k),n-r):cover;
+    assert(span.length===n-r);
+    doc=join([rest.subarray(0,pos),span,rest.subarray(pos)]);
+  }
+  const digest=await sha(doc);
+  assert(doc.length===n&&same(digest,meta.subarray(22,54)));
+  return {doc,mode,hex:Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('')};
+}
+
+</script>
+<script>
+const el=id=>document.getElementById(id);
+const input=el('file'),pick=el('pick'),statusLine=el('status'),box=el('box');
+let urls=[];
+function url(b){const value=URL.createObjectURL(b);urls.push(value);return value;}
+async function openFile(f){
+  if(!f||pick.disabled)return;
+  for(const v of urls)URL.revokeObjectURL(v);
+  urls=[];el('ok').hidden=true;el('photo').hidden=true;
+  if(f.size>32000000){statusLine.textContent='Файл больше 32 МБ.';return;}
+  if(!globalThis.crypto?.subtle||!globalThis.DecompressionStream){
+    statusLine.textContent='В этом браузере недоступны SHA-256 или распаковка DEFLATE. Используйте Python или Node.js.';return;
+  }
+  pick.disabled=true;statusLine.textContent='Восстанавливаем и проверяем файл…';
+  try{
+    const b=new Uint8Array(await f.arrayBuffer());
+    const {doc,hex}=await readNPX(b);
+    const demo=hex==='629f18c108ba99aab66cc880e66ba73bd8616ee3cf6f8c4b768042b5c4bb1b3f';
+    if(demo&&same(await sha(b),demoHash)){el('photo').src=url(f);el('photo').hidden=false;}
+    const name=demo?'NeuroPixel.docx':'restored.bin';
+    el('digest').textContent=hex;
+    el('save').download=name;el('save').href=url(new Blob([doc],{type:'application/octet-stream'}));
+    el('save').textContent='Сохранить '+name;el('ok').hidden=false;
+    statusLine.textContent='Готово · '+doc.length.toLocaleString('ru-RU')+' байт';
+  }catch{statusLine.textContent='Не удалось извлечь документ. Проверьте формат NPX2 и сохранность исходного PNG.';}
+  finally{pick.disabled=false;}
+}
+const demoHash=Uint8Array.from('0447a27bb577509aa68625973b9918834d7fe29fff4c65e3cd27070c0a9106c4'.match(/../g),v=>parseInt(v,16));
+pick.onclick=()=>input.click();
+input.onchange=()=>{openFile(input.files[0]);input.value='';};
+box.ondragover=e=>{e.preventDefault();box.classList.add('over');};
+box.ondragleave=()=>box.classList.remove('over');
+box.ondrop=e=>{e.preventDefault();box.classList.remove('over');openFile(e.dataTransfer.files[0]);};
+</script></html>

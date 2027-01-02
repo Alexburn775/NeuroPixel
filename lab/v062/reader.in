@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'">
+<title>NeuroPixel · Извлечение из PNG</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f5;color:#142d37;font:16px/1.5 system-ui,sans-serif}
+main{width:min(590px,94%);margin:7vh auto;padding:clamp(20px,5vw,40px);background:white;border-radius:22px;box-shadow:0 12px 40px #153d4e10}
+header{display:flex;justify-content:space-between;align-items:center;color:#11615f}strong{font-size:20px;letter-spacing:-.7px}small{font-size:13px}
+h1{font-size:clamp(24px,5.5vw,34px);line-height:1.13;letter-spacing:-1px;margin:30px 0 12px}p,footer{color:#48616b}
+button,a{display:inline-block;border:0;border-radius:10px;padding:13px 20px;font:inherit;font-weight:650;cursor:pointer;background:#12675e;color:white;text-decoration:none}
+button:disabled{opacity:.55}button:hover,a:hover{background:#084d47}button:focus-visible,a:focus-visible{outline:3px solid #e8ab57}
+#box{border:2px dashed #abc9c6;border-radius:14px;text-align:center;padding:26px 12px;margin:24px 0 12px;background:#f5fbfa}
+#box.over{border-color:#12675e}#box small{display:block;color:#48616b;margin-top:8px}#status{font-size:15px;overflow-wrap:anywhere}
+img{width:100%;max-height:240px;object-fit:contain;border-radius:12px}code{display:block;overflow-wrap:anywhere;font-size:12px;margin:8px 0 16px}
+footer{border-top:1px solid #e1ecec;margin-top:28px;padding-top:16px;font-size:13px}[hidden]{display:none}
+</style>
+<main><header><strong>NeuroPixel</strong><small>Лаборатория · 0.6.2</small></header>
+<h1>Извлечь документ из PNG</h1>
+<p>Для пробы выберите <b>Demo-Word.png</b> из этой папки. Всё работает локально.</p>
+<div id="box"><input id="file" type="file" accept=".png,image/png" hidden><button id="pick">Выбрать PNG</button><small>или перетащите файл сюда · до 32 МБ</small></div>
+<p id="status" role="status"></p><section id="ok" hidden><img alt="Обложка примера" id="photo" hidden>
+<small>Контрольная сумма SHA-256 совпала</small><code id="digest"></code><a id="save">Сохранить</a></section>
+<footer>Поддерживается только экспериментальный формат NPX2. Для обычных архивов NPA и PNG откройте NeuroPixel.html. Используйте файлы из доверенного источника. Проверка целостности не устанавливает автора.</footer></main>
+<script>
+__CODE__
+</script>
+<script>
+const el=id=>document.getElementById(id);
+const input=el('file'),pick=el('pick'),statusLine=el('status'),box=el('box');
+let urls=[];
+function url(b){const value=URL.createObjectURL(b);urls.push(value);return value;}
+async function openFile(f){
+  if(!f||pick.disabled)return;
+  for(const v of urls)URL.revokeObjectURL(v);
+  urls=[];el('ok').hidden=true;el('photo').hidden=true;
+  if(f.size>32000000){statusLine.textContent='Файл больше 32 МБ.';return;}
+  if(!globalThis.crypto?.subtle||!globalThis.DecompressionStream){
+    statusLine.textContent='В этом браузере недоступны SHA-256 или распаковка DEFLATE. Используйте Python или Node.js.';return;
+  }
+  pick.disabled=true;statusLine.textContent='Восстанавливаем и проверяем файл…';
+  try{
+    const b=new Uint8Array(await f.arrayBuffer());
+    const {doc,hex}=await readNPX(b);
+    const demo=hex==='629f18c108ba99aab66cc880e66ba73bd8616ee3cf6f8c4b768042b5c4bb1b3f';
+    if(demo&&same(await sha(b),demoHash)){el('photo').src=url(f);el('photo').hidden=false;}
+    const name=demo?'NeuroPixel.docx':'restored.bin';
+    el('digest').textContent=hex;
+    el('save').download=name;el('save').href=url(new Blob([doc],{type:'application/octet-stream'}));
+    el('save').textContent='Сохранить '+name;el('ok').hidden=false;
+    statusLine.textContent='Готово · '+doc.length.toLocaleString('ru-RU')+' байт';
+  }catch{statusLine.textContent='Не удалось извлечь документ. Проверьте формат NPX2 и сохранность исходного PNG.';}
+  finally{pick.disabled=false;}
+}
+const demoHash=Uint8Array.from('__HASH__'.match(/../g),v=>parseInt(v,16));
+pick.onclick=()=>input.click();
+input.onchange=()=>{openFile(input.files[0]);input.value='';};
+box.ondragover=e=>{e.preventDefault();box.classList.add('over');};
+box.ondragleave=()=>box.classList.remove('over');
+box.ondrop=e=>{e.preventDefault();box.classList.remove('over');openFile(e.dataTransfer.files[0]);};
+</script></html>

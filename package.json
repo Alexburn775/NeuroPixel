@@ -3,10 +3,13 @@
   "version": "0.6.1",
   "private": true,
   "description": "Offline lossless NPA and PNG archiver",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "node build.cjs",
     "test": "python -B lab/v06/test.py",
-    "check:wasm": "sh wasm/build.sh --check"
+    "check:wasm": "sh wasm/build.sh --check",
+    "test:lab": "python -B lab/v062/test.py && python -B lab/v062/check.py"
   }
 }

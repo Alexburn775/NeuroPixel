@@ -1,0 +1,5 @@
+{"file": "fresh/digits", "n": 920064, "shape": [1797, 64], "dtype": "<f8", "sha": "20def7f70a702f0af9732fbba4375e147a7d54fe70d8c45569b8e7c1c7010c10", "sklearn": "1.8.0", "numpy": "2.3.5"}
+{"file": "fresh/diabetes", "n": 35360, "shape": [442, 10], "dtype": "<f8", "sha": "3108d770fbdb92eb6386b2f489879a126bc8c379a2d9f8bbd931ca876b9e2320", "sklearn": "1.8.0", "numpy": "2.3.5"}
+{"file": "fresh/breast-cancer", "n": 136560, "shape": [569, 30], "dtype": "<f8", "sha": "6b202a2072f9a0385f405a8f8605b1b06f6f36ae6d23d9cd6cbbc0974a416bc7", "sklearn": "1.8.0", "numpy": "2.3.5"}
+{"file": "fresh/china", "n": 819840, "shape": [427, 640, 3], "dtype": "|u1", "sha": "e701459344fd69797154c91add3bb5d70e5ed1a61d8bed889bab3a796104698d", "sklearn": "1.8.0", "numpy": "2.3.5"}
+{"file": "fresh/flower", "n": 819840, "shape": [427, 640, 3], "dtype": "|u1", "sha": "3202904ed246795bf616c66d7859cd7c6080eff736c6e38dc5cc62779742033f", "sklearn": "1.8.0", "numpy": "2.3.5"}
