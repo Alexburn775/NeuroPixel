@@ -21,7 +21,7 @@ summary{cursor:pointer;font-weight:600}#segments{font-size:14px;max-height:300px
 <option value="MAX">MAX · расширенный перебор</option>
 <option value="PCE">PCE · табличные журналы</option>
 <option value="NP2">NP2 · текст и WebAssembly</option>
-<option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option></select>
+<option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option><option value="NP1-M2">NP1-M2 · цепочка совпадений</option></select>
 <small id="help">Выбирает метод по образцам. Для более плотного сжатия попробуйте MAX.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
 <small>С фотографией получится PNG со встроенным архивом. Без неё — отдельный файл NPA.</small></div>
 <div class="line"><button id="go">Сжать и проверить</button><button id="stop" hidden>Отмена</button></div>
@@ -238,8 +238,257 @@ function matchCode(input, size, progress, onlySmaller=false) {
   return result.slice(0,out+4);
 }
 return matchCode;})();
+const match2Core=(()=>{'use strict';
+// NP1-M2. Binary context mixing with a bounded multi-candidate match chain.
+// This is a separate stream format from NP1-M: existing NP1-M streams remain
+// readable by match.cjs. The decoder rebuilds the same chain from bytes it has
+// already decoded, so candidate positions are never stored in the stream.
+const tables = weightsTables;
+const squash = Uint16Array.from(tables.sigmoid);
+const stretch = Int16Array.from(tables.log);
+const clamp = (n, l, h) => Math.min(h, Math.max(l, n));
+
+const CONTEXTS = 7;
+const MATCH_FEATURES = 3;
+const FEATURES = CONTEXTS + MATCH_FEATURES;
+const MAX_CANDIDATES = 4;
+const CHAIN_SCAN = 8;
+const BACK_SCAN = 64;
+const HEAD_BITS = 21;
+const RING_BITS = 22;
+const RING_SIZE = 1 << RING_BITS;
+const RING_MASK = RING_SIZE - 1;
+
+function matchStrength(streak) {
+  return 120 + 42 * (31 - Math.clz32(Math.min(streak || 1, 1024)));
+}
+
+function match2Code(input, size, progress, onlySmaller = false) {
+  const reading = size !== undefined;
+  const n = reading ? size : input.length;
+  const limited = !reading && onlySmaller;
+  if (limited && n <= 4) return input;
+
+  const result = new Uint8Array(reading || limited ? n : (n * 2 + 16));
+  let out = 0;
+  let pos = 0;
+  let low = 0;
+  let high = 0xffffffff;
+  let x = 0;
+
+  function take() {
+    if (pos >= input.length) throw Error('Короткий поток NP1-M2');
+    return input[pos++];
+  }
+  if (reading) for (let j = 0; j < 4; j++) x = (x * 256 + take()) >>> 0;
+
+  const banks = [512, 131072, 8388608, 8388608, 8388608, 8388608, 8388608]
+    .map(size => new Uint8Array(size));
+  const weights = new Int32Array(256 * FEATURES);
+  const adjust = new Int32Array(256 * 33);
+  const initialWeights = [410, 715, 715, 715, 715, 715, 715, 2400, 1200, 1200];
+  for (let k = 0; k < weights.length; k++) weights[k] = initialWeights[k % FEATURES];
+
+  const idx = new Uint32Array(CONTEXTS);
+  const features = new Int32Array(FEATURES);
+  const head = new Uint32Array(1 << HEAD_BITS);
+  const prev = new Uint32Array(RING_SIZE);
+  const candPtr = new Uint32Array(MAX_CANDIDATES);
+  const candVal = new Uint8Array(MAX_CANDIDATES);
+  const candStreak = new Uint32Array(MAX_CANDIDATES);
+  const candActive = new Uint8Array(MAX_CANDIDATES);
+  let candCount = 0;
+
+  const past = reading ? result : input;
+  let hist = 0;
+  let older = 0;
+
+  function selectCandidates(i, oldHead, a) {
+    candCount = 0;
+    candActive.fill(0);
+    if (i < 4) return;
+
+    const found = [];
+    let p = oldHead;
+    let scanned = 0;
+    while (p && scanned < CHAIN_SCAN && i - p < RING_SIZE - 1) {
+      scanned++;
+      if (p >= 4 && p < i &&
+          past[p - 1] === a &&
+          past[p - 2] === ((hist >>> 8) & 255) &&
+          past[p - 3] === ((hist >>> 16) & 255) &&
+          past[p - 4] === (hist >>> 24)) {
+        let back = 4;
+        const limit = Math.min(BACK_SCAN, p, i);
+        while (back < limit && past[p - 1 - back] === past[i - 1 - back]) back++;
+        found.push({ ptr: p, back, dist: i - p });
+      }
+      p = prev[p & RING_MASK];
+    }
+    if (!found.length) return;
+
+    found.sort((u, v) => (v.back - u.back) || (u.dist - v.dist));
+    const seen = new Set();
+    for (const item of found) {
+      const value = past[item.ptr];
+      if (value === undefined || seen.has(value)) continue;
+      seen.add(value);
+      candPtr[candCount] = item.ptr;
+      candVal[candCount] = value;
+      candStreak[candCount] = 4 + item.back;
+      candActive[candCount] = 1;
+      candCount++;
+      if (candCount === MAX_CANDIDATES) break;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (progress && !(i % 262144)) progress(i, n);
+
+    const a = hist & 255;
+    const b = hist & 65535;
+    const c3 = hist & 0xffffff;
+    const h3 = Math.imul(c3, 0x9e3779b1) >>> 18;
+    const h4 = Math.imul(hist, 0x9e3779b1) >>> 18;
+    const h6 = Math.imul(hist ^ Math.imul(older & 0xffff, 0x85ebca6b), 0xc2b2ae35) >>> 18;
+    const h8 = Math.imul(hist ^ Math.imul(older, 0x85ebca6b), 0xc2b2ae35) >>> 18;
+
+    if (i >= 4) {
+      const key = (Math.imul(hist, 0x9e3779b1) >>> 11) & ((1 << HEAD_BITS) - 1);
+      const oldHead = head[key];
+      if (!candCount) selectCandidates(i, oldHead, a);
+      head[key] = i;
+      prev[i & RING_MASK] = oldHead;
+    }
+
+    const candidateValue = new Uint8Array(MAX_CANDIDATES);
+    let node = 1;
+    for (let j = 7; j >= 0; j--) {
+      idx[0] = node * 2;
+      idx[1] = (a * 256 + node) * 2;
+      idx[2] = ((b & 16383) * 256 + node) * 2;
+      idx[3] = (h3 * 256 + node) * 2;
+      idx[4] = (h4 * 256 + node) * 2;
+      idx[5] = (h6 * 256 + node) * 2;
+      idx[6] = (h8 * 256 + node) * 2;
+
+      const unit = (a >> 3) * 8 + j;
+      const w = unit * FEATURES;
+      let logit = 0;
+      for (let k = 0; k < CONTEXTS; k++) {
+        const c = banks[k];
+        const t = idx[k];
+        const f = stretch[c[t + 1]] - stretch[c[t]];
+        features[k] = f;
+        logit += weights[w + k] * f;
+      }
+
+      let best = 0;
+      let second = 0;
+      let vote = 0;
+      let seenBest = false;
+      let seenSecond = false;
+      for (let k = 0; k < candCount; k++) {
+        if (!candActive[k]) continue;
+        const guess = (candVal[k] >>> j) & 1;
+        const signed = (guess ? 1 : -1) * matchStrength(candStreak[k]);
+        candidateValue[k] = guess;
+        if (!seenBest) {
+          best = signed;
+          seenBest = true;
+        } else if (!seenSecond) {
+          second = signed;
+          seenSecond = true;
+        }
+        vote += signed;
+        if (k === MAX_CANDIDATES - 1) break;
+      }
+      features[7] = best;
+      features[8] = second;
+      features[9] = clamp(vote, -4096, 4096);
+
+      for (let k = 7; k < FEATURES; k++) logit += weights[w + k] * features[k];
+
+      const p0 = squash[clamp(768 + (logit >> 12), 0, 1536)];
+      const slot = unit * 33 + ((p0 + 512) >> 10);
+      const p = clamp(p0 + (adjust[slot] >> 6), 1, 32767);
+      const split = low + Math.floor((high - low) * p / 32768);
+      const bit = reading ? +(x <= split) : ((input[i] >>> j) & 1);
+
+      for (let k = 0; k < candCount; k++) {
+        if (candActive[k] && candidateValue[k] !== bit) candActive[k] = 0;
+      }
+
+      if (bit) high = split; else low = split + 1;
+      while ((low >>> 24) === (high >>> 24)) {
+        if (reading) {
+          x = ((x << 8) | take()) >>> 0;
+        } else {
+          if (limited && out + 5 >= n) return input;
+          if (out + 4 >= result.length) throw Error('Превышен размер потока');
+          result[out++] = low >>> 24;
+        }
+        low = (low << 8) >>> 0;
+        high = ((high << 8) | 255) >>> 0;
+      }
+
+      const err = bit * 32768 - p;
+      adjust[slot] = clamp(adjust[slot] + err, -131072, 131072);
+      for (let k = 0; k < CONTEXTS; k++) {
+        const delta = err * features[k];
+        weights[w + k] = clamp(weights[w + k] + Math.trunc(delta / 131072), -8192, 12288);
+        const t = idx[k];
+        const c = banks[k];
+        if (c[t + bit] === 255) { c[t] >>= 1; c[t + 1] >>= 1; }
+        c[t + bit]++;
+        if (c[t + 1 - bit] > 6) c[t + 1 - bit] = 4 + (c[t + 1 - bit] >> 1);
+      }
+      for (let k = 7; k < FEATURES; k++) {
+        weights[w + k] = clamp(
+          weights[w + k] + Math.trunc(err * features[k] / 131072), -8192, 12288);
+      }
+      node = 2 * node + bit;
+    }
+
+    const v = node & 255;
+    if (reading) result[i] = v;
+
+    // Keep only candidates whose bits matched the whole byte. Their source
+    // pointer advances by one byte now that the current byte is known to the
+    // decoder as well as to the encoder.
+    let kept = 0;
+    for (let k = 0; k < candCount; k++) {
+      if (!candActive[k]) continue;
+      candPtr[k]++;
+      candStreak[k] = Math.min(candStreak[k] + 1, 1 << 20);
+      candVal[k] = past[candPtr[k]];
+      if (kept !== k) {
+        candPtr[kept] = candPtr[k];
+        candVal[kept] = candVal[k];
+        candStreak[kept] = candStreak[k];
+        candActive[kept] = 1;
+      }
+      kept++;
+    }
+    candCount = kept;
+    candActive.fill(0, candCount);
+
+    older = (older << 8) | (hist >>> 24);
+    hist = (hist << 8) | v;
+  }
+
+  if (reading) {
+    if (pos !== input.length) throw Error('Лишние байты в NP1-M2');
+    return result;
+  }
+  result.set([low >>> 24, low >>> 16, low >>> 8, low], out);
+  return result.slice(0, out + 4);
+}
+
+return match2Code;})();
 const neural=(a,n,cb)=>neuralCore(a,n,cb,true);
 const match=(a,n,cb)=>matchCore(a,n,cb,true);
+const match2=(a,n,cb)=>match2Core(a,n,cb,true);
 const pce=(()=>{'use strict';
 // PCE1: lossless column transform for repeated line structures.
 // Work with byte strings, never decode or normalize the source Unicode.
@@ -655,14 +904,137 @@ function dictionary(input,size) {
   return w<input.length?out.slice(0,w):null;
 }
 return dictionary;})();
+const planes=(()=>{'use strict';
+// SP02: reversible byte-plane transform for MIX segments.
+// The output is an intermediate stream, not a complete archive: magic SP02,
+// stride (u16LE), original size (u32LE), one predictor mode per column,
+// then residuals in column-major order. A terminal MIX codec compresses the
+// whole intermediate stream. The inverse validates every header field before
+// reconstructing the segment.
+const MAGIC = 'SP02';
+const HEADER = 10;
+const MAX_STRIDE = 256;
+
+function valid(ok) {
+  if (!ok) throw Error('Повреждено преобразование SP');
+}
+
+function detectStride(a) {
+  const n = a.length;
+  if (n < 4) return 1;
+  const max = Math.min(MAX_STRIDE, Math.floor(n / 2));
+  const samples = Math.min(8192, Math.max(1, n - max));
+  const scores = new Uint32Array(MAX_STRIDE + 1);
+  for (let i = 0; i < samples; i++) {
+    const j = Math.floor(i * (n - max) / samples);
+    const x = a[j];
+    for (let d = 1; d <= max; d++) if (x === a[j + d]) scores[d]++;
+  }
+  let best = 1;
+  let mx = -1;
+  for (let d = 1; d <= max; d++) if (scores[d] > mx) { mx = scores[d]; best = d; }
+  return best;
+}
+
+function predictMode(a, column, stride) {
+  const bins = new Uint32Array(1024);
+  const step = Math.max(1, Math.floor(a.length / (stride * 16384)));
+  for (let k = column + 2 * stride; k < a.length; k += step * stride) {
+    const x = a[k];
+    const p = a[k - stride];
+    const q = a[k - 2 * stride];
+    bins[x]++;
+    bins[256 + ((x - p) & 255)]++;
+    bins[512 + (x ^ p)]++;
+    bins[768 + ((x - 2 * p + q) & 255)]++;
+  }
+  let best = 0;
+  let mx = -Infinity;
+  for (let mode = 0; mode < 4; mode++) {
+    let score = 0;
+    for (let i = 0; i < 256; i++) {
+      const count = bins[mode * 256 + i];
+      if (count) score += count * Math.log2(count);
+    }
+    if (score > mx) { mx = score; best = mode; }
+  }
+  return best;
+}
+
+function transform(input, stride = detectStride(input)) {
+  const n = input.length;
+  valid(Number.isInteger(stride) && stride >= 1 && stride <= MAX_STRIDE);
+  const out = new Uint8Array(HEADER + stride + n);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  out.set([83, 80, 48, 50]); // SP02
+  view.setUint16(4, stride, true);
+  view.setUint32(6, n, true);
+
+  let w = HEADER + stride;
+  for (let j = 0; j < stride; j++) {
+    const mode = j < n ? predictMode(input, j, stride) : 0;
+    out[HEADER + j] = mode;
+    let prev = 0;
+    let prev2 = 0;
+    for (let k = j; k < n; k += stride) {
+      const x = input[k];
+      out[w++] = mode === 0 ? x :
+        mode === 1 ? (x - prev) & 255 :
+        mode === 2 ? x ^ prev :
+        (x - 2 * prev + prev2) & 255;
+      prev2 = prev;
+      prev = x;
+    }
+  }
+  valid(w === out.length);
+  return out;
+}
+
+function inverse(input, originalSize) {
+  const n = originalSize;
+  valid(Number.isSafeInteger(n) && n >= 0 && n <= 128000000);
+  valid(input.length >= HEADER);
+  valid(input[0] === 83 && input[1] === 80 && input[2] === 48 && input[3] === 50);
+  const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
+  const stride = view.getUint16(4, true);
+  valid(stride >= 1 && stride <= MAX_STRIDE);
+  valid(view.getUint32(6, true) === n);
+  valid(input.length === HEADER + stride + n);
+
+  const out = new Uint8Array(n);
+  let r = HEADER + stride;
+  for (let j = 0; j < stride; j++) {
+    const mode = input[HEADER + j];
+    valid(mode <= 3);
+    let prev = 0;
+    let delta = 0;
+    if (mode === 0) {
+      for (let i = j; i < n; i += stride) out[i] = input[r++];
+    } else if (mode === 1) {
+      for (let i = j; i < n; i += stride) out[i] = prev = (prev + input[r++]) & 255;
+    } else if (mode === 2) {
+      for (let i = j; i < n; i += stride) out[i] = prev ^= input[r++];
+    } else {
+      for (let i = j; i < n; i += stride) {
+        delta = (delta + input[r++]) & 255;
+        out[i] = prev = (prev + delta) & 255;
+      }
+    }
+  }
+  valid(r === input.length);
+  return out;
+}
+
+return {transform,inverse,detectStride,HEADER,MAX_STRIDE};})();
 const createMix=(()=>{'use strict';
 // MIX1. The container supplies the existing codecs, CRC and byte comparison.
 // Only a fixed transform and one terminal coder are allowed per segment.
-function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
+function createMix({pce,dictionary,match,match2,neural,np2,planes,d5split,crc,same,inspect}){
   const unit=65536, maxCount=128, entry=14;
-  const transforms=['RAW','D8','D16','D32','PCE','DICT','REF'];
-  const names=['RAW','NP1','NP1-M',null,null,'NP2'];
-  const codes=[null,neural,match,null,null,np2];
+  const transforms=['RAW','D8','D16','D32','PCE','DICT','REF','SP','D5S'];
+  const names=['RAW','NP1','NP1-M',null,null,'NP2',null,null,'NP1-M2'];
+  const codes=[null,neural,match,null,null,np2,null,null,null];
+  if(match2)codes[8]=match2;
   const view=a=>new DataView(a.buffer,a.byteOffset,a.byteLength);
   function valid(ok){if(!ok)throw Error('Повреждена структура MIX');}
 
@@ -737,7 +1109,7 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
       if(t===6){
         valid(c===0 && mid<i && len===0 && rows[mid].n===n && rows[mid].t!==6);
       }else{
-        valid(mid>0 && (t<=3?mid===n:mid<n));
+        valid(mid>0 && (t<=3 ? mid===n : t===7 ? mid>n && mid<=n+10+256 : t===8 ? mid>=76 && mid<=n+76 : mid<n));
         valid(c===0?len===mid:len>=4 && len<mid);
       }
       rows.push({t,c,n,mid,len,start,offset});
@@ -762,6 +1134,14 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
       if(c)a=codes[c](a,mid,cb);
       if(t===5)a=dictionary(a,n);
       else if(t===4)a=pce(a,n);
+      else if(t===7){
+        valid(planes);
+        a=planes.inverse(a,n);
+      }
+      else if(t===8){
+        valid(d5split);
+        a=d5split.restore(a,n);
+      }
       else if(t)a=delta(a,1<<(t-1),true);
       valid(a.length===n);out.set(a,start);
     }
@@ -798,10 +1178,12 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
         if(p){
           tryPath(4,p,0);
           if(deep||entropy(inspect(p).sample)<7.96)tryPath(4,p,2);
+          if(deep&&match2)tryPath(4,p,8);
         }
         // Whole-file codecs are already compared by the outer selector.
         if((!whole||count>1) && (deep || (h<7.95 && best.data.length*10>n))){
           tryPath(0,a,2);
+          if(deep&&match2)tryPath(0,a,8);
           if(deep||text)tryPath(0,a,5);
           if(deep)tryPath(0,a,1);
         }
@@ -815,6 +1197,21 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
             const d=delta(a,width,false),t=width===4?3:width;
             tryPath(t,d,2);
             if(deep)tryPath(t,d,5);
+            if(deep&&match2)tryPath(t,d,8);
+          }
+        }
+        if(planes && n>=4096 && (!text || deep)){
+          const sp=planes.transform(a);
+          tryPath(7,sp,2);
+          if(deep&&match2)tryPath(7,sp,8);
+          if(deep)tryPath(7,sp,5);
+        }
+        if(d5split && n>=4096 && deep){
+          const ds=d5split.split(a);
+          if(ds){
+            tryPath(8,ds,2);
+            if(match2)tryPath(8,ds,8);
+            tryPath(8,ds,5);
           }
         }
         if(text && n>=8192 && (deep||best.data.length*4>n) && typeof WebAssembly!=='undefined'){
@@ -843,6 +1240,221 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
   return {encode,decode,describe,ranges,delta};
 }
 return createMix;})();
+const createD5Split=(()=>{'use strict';
+// D5S2: split a raw D5 stream into four homogeneous lanes for a terminal MIX
+// codec. This is an intermediate transform, not an archive by itself:
+// DS02 | original size u32LE | CRC32 u32LE |
+// lane table (literal, ops, gaps, diff): raw length u32LE + stored length u32LE each
+// followed by the four lane payloads in order. Unlike the DS01 laboratory
+// prototype this module has no Zstd dependency; MIX compresses the whole
+// intermediate stream with its terminal codec.
+const HEADER = 12;
+const LANE_HEADER = 16;
+const LANES = 4;
+
+function valid(ok) {
+  if (!ok) throw Error('Повреждён поток D5S');
+}
+
+function makeReader(bytes) {
+  let pos = 0;
+  function integer() {
+    let value = 0;
+    for (let shift = 0; shift <= 28; shift += 7) {
+      valid(pos < bytes.length);
+      const byte = bytes[pos++];
+      value += (byte & 127) * (2 ** shift);
+      if (byte < 128) {
+        valid(!shift || byte !== 0);
+        return value;
+      }
+    }
+    valid(false);
+    return 0;
+  }
+  function take(count) {
+    valid(count >= 0 && pos + count <= bytes.length);
+    const out = bytes.subarray(pos, pos + count);
+    pos += count;
+    return out;
+  }
+  return {
+    integer,
+    take,
+    get pos() { return pos; },
+    get more() { return pos < bytes.length; },
+  };
+}
+
+function createD5Split({ dedup, crc }) {
+  valid(dedup && typeof dedup.encode === 'function' && typeof dedup.describe === 'function');
+  valid(typeof crc === 'function');
+
+  function split(input) {
+    const raw = dedup.encode(input, undefined, 0);
+    if (!raw) return null;
+    const meta = dedup.describe(raw, input.length);
+    if (meta.backend !== 'RAW') return null;
+
+    const body = raw.subarray(28);
+    const reader = makeReader(body);
+    const literal = new Uint8Array(meta.literal);
+    const ops = new Uint8Array(meta.stream - meta.literal);
+    const gaps = new Uint8Array(3 * meta.changes + meta.patches);
+    const diff = new Uint8Array(meta.changes);
+    let written = 0;
+    let litPos = 0;
+    let opsPos = 0;
+    let gapPos = 0;
+    let diffPos = 0;
+
+    function move(dst, at) {
+      const from = reader.pos;
+      const value = reader.integer();
+      const length = reader.pos - from;
+      valid(at + length <= dst.length);
+      dst.set(body.subarray(from, reader.pos), at);
+      return [value, at + length];
+    }
+
+    while (reader.more) {
+      let tag;
+      let distance;
+      let edits;
+      [tag, opsPos] = move(ops, opsPos);
+      const length = Math.floor(tag / 4);
+      const kind = tag % 4;
+      valid(length > 0 && kind !== 3);
+      if (kind === 0) {
+        valid(litPos + length <= literal.length);
+        literal.set(reader.take(length), litPos);
+        litPos += length;
+      } else {
+        [distance, opsPos] = move(ops, opsPos);
+        if (kind === 2) {
+          [edits, opsPos] = move(ops, opsPos);
+          let cursor = written;
+          while (edits-- > 0) {
+            let gap;
+            [gap, gapPos] = move(gaps, gapPos);
+            cursor += gap;
+            valid(cursor < written + length && cursor >= distance);
+            valid(diffPos < diff.length);
+            diff[diffPos++] = reader.take(1)[0] ^ input[cursor - distance];
+            cursor++;
+          }
+        }
+      }
+      written += length;
+    }
+
+    valid(written === input.length);
+    valid(litPos === meta.literal);
+    valid(diffPos === meta.changes);
+
+    const lanes = [
+      literal,
+      ops.subarray(0, opsPos),
+      gaps.subarray(0, gapPos),
+      diff.subarray(0, diffPos),
+    ];
+    const rawTotal = lanes.reduce((sum, lane) => sum + lane.length, 0);
+    const out = new Uint8Array(HEADER + LANES * LANE_HEADER + rawTotal);
+    const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+    out.set([68, 83, 48, 50]); // DS02
+    view.setUint32(4, input.length, true);
+    view.setUint32(8, crc(input) >>> 0, true);
+    let at = HEADER;
+    for (const lane of lanes) {
+      view.setUint32(at, lane.length, true);
+      view.setUint32(at + 4, lane.length, true);
+      view.setUint32(at + 8, 0, true);
+      view.setUint32(at + 12, 0, true);
+      at += LANE_HEADER;
+    }
+    for (const lane of lanes) {
+      out.set(lane, at);
+      at += lane.length;
+    }
+    valid(at === out.length);
+    return out;
+  }
+
+  function restore(input, expectedSize, expectedCrc) {
+    const n = expectedSize;
+    valid(Number.isSafeInteger(n) && n >= 0 && n <= 128000000);
+    valid(input.length >= HEADER + LANES * LANE_HEADER);
+    valid(input[0] === 68 && input[1] === 83 && input[2] === 48 && input[3] === 50);
+    const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
+    valid(view.getUint32(4, true) === n);
+    if (expectedCrc !== undefined) valid(view.getUint32(8, true) === (expectedCrc >>> 0));
+
+    const lanes = [];
+    let headerAt = HEADER;
+    let payloadAt = HEADER + LANES * LANE_HEADER;
+    let rawTotal = 0;
+    for (let i = 0; i < LANES; i++) {
+      const rawLength = view.getUint32(headerAt, true);
+      const storedLength = view.getUint32(headerAt + 4, true);
+      const reserved1 = view.getUint32(headerAt + 8, true);
+      const reserved2 = view.getUint32(headerAt + 12, true);
+      valid(storedLength === rawLength);
+      valid(reserved1 === 0 && reserved2 === 0);
+      valid(rawLength <= n);
+      rawTotal += rawLength;
+      valid(rawTotal <= n + 64);
+      valid(payloadAt + storedLength <= input.length);
+      lanes.push(makeReader(input.subarray(payloadAt, payloadAt + storedLength)));
+      payloadAt += storedLength;
+      headerAt += LANE_HEADER;
+    }
+    valid(payloadAt === input.length);
+
+    const [literal, ops, gaps, diff] = lanes;
+    const out = new Uint8Array(n);
+    let written = 0;
+    while (ops.more) {
+      const tag = ops.integer();
+      const length = Math.floor(tag / 4);
+      const kind = tag % 4;
+      valid(length > 0 && kind !== 3 && written + length <= n);
+      const end = written + length;
+      if (kind === 0) {
+        out.set(literal.take(length), written);
+        written = end;
+        continue;
+      }
+      const distance = ops.integer();
+      valid(distance > 0 && distance <= written && length >= 24 && length <= (1 << 20));
+      let edits = kind === 2 ? ops.integer() : 0;
+      valid(edits >= 0 && edits <= length && (kind !== 2 || edits > 0));
+      while (edits-- > 0) {
+        const stop = written + gaps.integer();
+        valid(stop < end);
+        while (written < stop) {
+          out[written] = out[written - distance];
+          written++;
+        }
+        const delta = diff.take(1)[0];
+        valid(delta !== 0);
+        out[written] = out[written - distance] ^ delta;
+        written++;
+      }
+      while (written < end) {
+        out[written] = out[written - distance];
+        written++;
+      }
+    }
+    valid(written === n);
+    valid(!literal.more && !gaps.more && !diff.more);
+    valid(crc(out) === view.getUint32(8, true));
+    return out;
+  }
+
+  return { split, restore, HEADER, LANE_HEADER, LANES };
+}
+
+return createD5Split;})();
 const createDedup=(()=>{'use strict';
 // D5 is a per-file stream. Only offsets into already reconstructed data
 // may be referenced. A fresh index is built for each compression call.
@@ -1100,10 +1712,11 @@ function parse(file){
   if(info.codec==='DEDUP')info.dedup=dedup.describe(bytes,size);
   return info;
 }
-const mix=createMix({pce,dictionary,match,neural,np2,crc,same,inspect});
 const dedup=createDedup({match,inspect});
-const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX','DEDUP'];
-const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode,DEDUP:dedup.decode};
+const d5split=createD5Split({dedup,crc});
+const mix=createMix({pce,dictionary,match,match2,neural,np2,planes,d5split,crc,same,inspect});
+const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX','DEDUP','NP1-M2'];
+const algorithms={NP1:neural,'NP1-M':match,'NP1-M2':match2,PCE:pce,NP2:np2,MIX:mix.decode,DEDUP:dedup.decode};
 function unpack(file,progress){
   const info=parse(file);
   const data=info.codec==='RAW'?info.bytes:algorithms[info.codec](info.bytes,info.size,progress);
@@ -1116,7 +1729,7 @@ function segments(info){
 // A trace is opt-in. The benchmark measures non-overlapping phases.
 function pack(input,name,cover,progress,mode='AUTO',trace){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
+  check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','NP1-M2','PCE','NP2'].includes(mode),'Неизвестный режим');
   function timed(phase,method,run){
     if(!trace)return run();
     const start=performance.now(),value=run();
@@ -1141,10 +1754,12 @@ function pack(input,name,cover,progress,mode='AUTO',trace){
   }
   let directDedup=false,compact=false;
   if(mode==='MAX'){
-    for(const key of ['PCE','NP1','NP1-M','NP2'])consider(key);
+    for(const key of ['PCE','NP1','NP1-M','NP1-M2','NP2'])consider(key);
   }else if(mode==='AUTO'){
     if(progress)progress(0,1,'Анализ данных');
-    const {sample,records,text}=timed('probe','inspect',()=>inspect(input));
+    const inspected=timed('probe','inspect',()=>inspect(input));
+    const {sample,records}=inspected;
+    const text=inspected.text;
     if(records)consider('PCE');
     compact=input.length>sample.length && best.length*10<=input.length;
     if(!compact && input.length>=262144){
@@ -1158,18 +1773,48 @@ function pack(input,name,cover,progress,mode='AUTO',trace){
       });
     }
     if(!compact && !directDedup){
-      const candidates=['NP1-M','NP1','NP2'];
+      const candidates=['NP1-M','NP1-M2','NP1','NP2'];
       if(input===sample){
         for(const key of candidates)consider(key);
       }else{
-        let pick='RAW',min=sample.length;
+        // The 96 KiB sample stitches three distant windows together. Their
+        // artificial joins teach the adaptive models the wrong transition and
+        // badly distort the extrapolated size on repeated/structured files.
+        // Probe the same windows independently and rank by the median bits
+        // per byte; a codec must not win on one lucky window alone.
+        const win=32768;
+        const starts=[0,Math.floor((input.length-win)/16)*8,Math.floor((input.length-win)/8)*8];
+        let pick='RAW',bestRate=Infinity,np2Rate=Infinity;
         for(const key of candidates){
-          const probe=trial(key,sample);
-          if(!probe || probe.length>=sample.length)continue;
-          const score=probe.length*(key==='NP2' && text && input.length>=1000000?0.97:1);
-          if(score<min){min=score;pick=key;}
+          const rates=[];
+          let usable=true;
+          for(const start of starts){
+            const probe=trial(key,input.subarray(start,start+win));
+            if(!probe || probe.length>=win){usable=false;break;}
+            rates.push(probe.length/win);
+          }
+          if(!usable)continue;
+          rates.sort((x,y)=>x-y);
+          const median=rates[Math.floor(rates.length/2)];
+          let score=median*(key==='NP2' && text && input.length>=262144?0.97:1);
+          if(key==='NP2' && input.length>=262144){
+            const joined=trial(key,sample);
+            if(joined && joined.length<sample.length)score=Math.min(score,joined.length/sample.length);
+          }
+          if(key==='NP2')np2Rate=score;
+          if(score<bestRate){bestRate=score;pick=key;}
         }
-        if(pick!=='RAW' && min*input.length<best.length*sample.length)consider(pick);
+        if(pick!=='RAW' && bestRate*input.length<best.length)
+          consider(pick);
+        // The independent-window probe is deliberately conservative: it
+        // removes the artificial joins of the old 96 KiB sample, but it can
+        // miss NP2, whose advantage often appears only after longer training
+        // than a 32 KiB window. The stitched sample sees that longer context;
+        // the windows guard against its artificial joins. Use the smaller
+        // median/sample rate for NP2 only, and fully encode it when it is
+        // within 8% of the leader. accept() still keeps the smaller stream.
+        if(input.length>=262144 && pick!=='NP2' && np2Rate<=bestRate*1.08)
+          consider('NP2');
       }
     }
   }else if(mode!=='MIX' && mode!=='DEDUP')consider(mode);
@@ -1231,6 +1876,7 @@ $('method').onchange=()=>{
    MAX:'Сравнивает базовые методы, расширенный MIX и поиск повторов. Самый долгий режим.',
    NP1:'Подходит для читателей версии 0.1 и новее.',
    'NP1-M':'Поиск повторов. Для извлечения нужна версия 0.2 или новее.',
+   'NP1-M2':'Несколько кандидатов совпадений и расширенные контексты. Медленнее NP1-M.',
    PCE:'Для строк с повторяющейся структурой. Если метод не подходит, сохраняет исходные байты.',
    NP2:'Экспериментальный режим 0.3. Требует WebAssembly и больше памяти.'
  }[$('method').value];

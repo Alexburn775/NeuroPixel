@@ -1,11 +1,12 @@
 'use strict';
 // MIX1. The container supplies the existing codecs, CRC and byte comparison.
 // Only a fixed transform and one terminal coder are allowed per segment.
-function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
+function createMix({pce,dictionary,match,match2,neural,np2,planes,d5split,crc,same,inspect}){
   const unit=65536, maxCount=128, entry=14;
-  const transforms=['RAW','D8','D16','D32','PCE','DICT','REF'];
-  const names=['RAW','NP1','NP1-M',null,null,'NP2'];
-  const codes=[null,neural,match,null,null,np2];
+  const transforms=['RAW','D8','D16','D32','PCE','DICT','REF','SP','D5S'];
+  const names=['RAW','NP1','NP1-M',null,null,'NP2',null,null,'NP1-M2'];
+  const codes=[null,neural,match,null,null,np2,null,null,null];
+  if(match2)codes[8]=match2;
   const view=a=>new DataView(a.buffer,a.byteOffset,a.byteLength);
   function valid(ok){if(!ok)throw Error('Повреждена структура MIX');}
 
@@ -80,7 +81,7 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
       if(t===6){
         valid(c===0 && mid<i && len===0 && rows[mid].n===n && rows[mid].t!==6);
       }else{
-        valid(mid>0 && (t<=3?mid===n:mid<n));
+        valid(mid>0 && (t<=3 ? mid===n : t===7 ? mid>n && mid<=n+10+256 : t===8 ? mid>=76 && mid<=n+76 : mid<n));
         valid(c===0?len===mid:len>=4 && len<mid);
       }
       rows.push({t,c,n,mid,len,start,offset});
@@ -105,6 +106,14 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
       if(c)a=codes[c](a,mid,cb);
       if(t===5)a=dictionary(a,n);
       else if(t===4)a=pce(a,n);
+      else if(t===7){
+        valid(planes);
+        a=planes.inverse(a,n);
+      }
+      else if(t===8){
+        valid(d5split);
+        a=d5split.restore(a,n);
+      }
       else if(t)a=delta(a,1<<(t-1),true);
       valid(a.length===n);out.set(a,start);
     }
@@ -141,10 +150,12 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
         if(p){
           tryPath(4,p,0);
           if(deep||entropy(inspect(p).sample)<7.96)tryPath(4,p,2);
+          if(deep&&match2)tryPath(4,p,8);
         }
         // Whole-file codecs are already compared by the outer selector.
         if((!whole||count>1) && (deep || (h<7.95 && best.data.length*10>n))){
           tryPath(0,a,2);
+          if(deep&&match2)tryPath(0,a,8);
           if(deep||text)tryPath(0,a,5);
           if(deep)tryPath(0,a,1);
         }
@@ -158,6 +169,21 @@ function createMix({pce,dictionary,match,neural,np2,crc,same,inspect}){
             const d=delta(a,width,false),t=width===4?3:width;
             tryPath(t,d,2);
             if(deep)tryPath(t,d,5);
+            if(deep&&match2)tryPath(t,d,8);
+          }
+        }
+        if(planes && n>=4096 && (!text || deep)){
+          const sp=planes.transform(a);
+          tryPath(7,sp,2);
+          if(deep&&match2)tryPath(7,sp,8);
+          if(deep)tryPath(7,sp,5);
+        }
+        if(d5split && n>=4096 && deep){
+          const ds=d5split.split(a);
+          if(ds){
+            tryPath(8,ds,2);
+            if(match2)tryPath(8,ds,8);
+            tryPath(8,ds,5);
           }
         }
         if(text && n>=8192 && (deep||best.data.length*4>n) && typeof WebAssembly!=='undefined'){

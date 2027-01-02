@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as td:
     run('node','build.cjs')
     if html!=(root/'NeuroPixel.html').read_bytes():raise ValueError('rebuild HTML')
     run('node','stage6-test.cjs',str(old))
-    for f in ('test','stage3-test','stage4-test','stage5-test','worker-test','lab/check-stage4','lab/check-stage5'):
+    for f in ('test','match2-test','planes-test','folder-test','d5split-test','stage3-test','stage4-test','stage5-test','worker-test','lab/check-stage4','lab/check-stage5'):
         run('node',f+'.cjs')
     if '--full' in sys.argv:run('node','worker-test.cjs','--full')
     print('PASS 0.6.1',flush=True)
