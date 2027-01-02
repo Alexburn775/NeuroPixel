@@ -21,7 +21,7 @@ summary{cursor:pointer;font-weight:600}#segments{font-size:14px;max-height:300px
 <option value="MAX">MAX · расширенный перебор</option>
 <option value="PCE">PCE · табличные журналы</option>
 <option value="NP2">NP2 · текст и WebAssembly</option>
-<option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option></select>
+<option value="NP1">NP1 · совместимость с 0.1</option><option value="NP1-M">NP1-M · поиск совпадений</option><option value="NP1-M2">NP1-M2 · цепочка совпадений</option></select>
 <small id="help">Выбирает метод по образцам. Для более плотного сжатия попробуйте MAX.</small><label for="cover">Фотография PNG до 32 МБ · по желанию</label><input id="cover" type="file" accept=".png,image/png">
 <small>С фотографией получится PNG со встроенным архивом. Без неё — отдельный файл NPA.</small></div>
 <div class="line"><button id="go">Сжать и проверить</button><button id="stop" hidden>Отмена</button></div>
@@ -79,6 +79,7 @@ $('method').onchange=()=>{
    MAX:'Сравнивает базовые методы, расширенный MIX и поиск повторов. Самый долгий режим.',
    NP1:'Подходит для читателей версии 0.1 и новее.',
    'NP1-M':'Поиск повторов. Для извлечения нужна версия 0.2 или новее.',
+   'NP1-M2':'Несколько кандидатов совпадений и расширенные контексты. Медленнее NP1-M.',
    PCE:'Для строк с повторяющейся структурой. Если метод не подходит, сохраняет исходные байты.',
    NP2:'Экспериментальный режим 0.3. Требует WebAssembly и больше памяти.'
  }[$('method').value];

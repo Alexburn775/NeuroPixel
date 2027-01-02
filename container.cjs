@@ -1,13 +1,17 @@
 'use strict';
 const neuralCore=require('./neural.cjs');
 const matchCore=require('./match.cjs');
+const match2Core=require('./match2.cjs');
 const neural=(a,n,cb)=>neuralCore(a,n,cb,true);
 const match=(a,n,cb)=>matchCore(a,n,cb,true);
+const match2=(a,n,cb)=>match2Core(a,n,cb,true);
 const pce=require('./pce.cjs');
 const np2=require('./np2.cjs');
 const inspect=require('./select.cjs');
 const dictionary=require('./dictionary.cjs');
+const planes=require('./planes.cjs');
 const createMix=require('./mix.cjs');
+const createD5Split=require('./d5split.cjs');
 const createDedup=require('./dedup.cjs');
 const LIMIT=128000000, PNGMAX=32000000, ARCHIVE_MAX=LIMIT*2+PNGMAX+4096;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -97,10 +101,11 @@ function parse(file){
   if(info.codec==='DEDUP')info.dedup=dedup.describe(bytes,size);
   return info;
 }
-const mix=createMix({pce,dictionary,match,neural,np2,crc,same,inspect});
 const dedup=createDedup({match,inspect});
-const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX','DEDUP'];
-const algorithms={NP1:neural,'NP1-M':match,PCE:pce,NP2:np2,MIX:mix.decode,DEDUP:dedup.decode};
+const d5split=createD5Split({dedup,crc});
+const mix=createMix({pce,dictionary,match,match2,neural,np2,planes,d5split,crc,same,inspect});
+const codecs=['RAW','NP1','NP1-M',null,'PCE','NP2','MIX','DEDUP','NP1-M2'];
+const algorithms={NP1:neural,'NP1-M':match,'NP1-M2':match2,PCE:pce,NP2:np2,MIX:mix.decode,DEDUP:dedup.decode};
 function unpack(file,progress){
   const info=parse(file);
   const data=info.codec==='RAW'?info.bytes:algorithms[info.codec](info.bytes,info.size,progress);
@@ -113,7 +118,7 @@ function segments(info){
 // A trace is opt-in. The benchmark measures non-overlapping phases.
 function pack(input,name,cover,progress,mode='AUTO',trace){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
-  check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
+  check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','NP1-M2','PCE','NP2'].includes(mode),'Неизвестный режим');
   function timed(phase,method,run){
     if(!trace)return run();
     const start=performance.now(),value=run();
@@ -138,10 +143,12 @@ function pack(input,name,cover,progress,mode='AUTO',trace){
   }
   let directDedup=false,compact=false;
   if(mode==='MAX'){
-    for(const key of ['PCE','NP1','NP1-M','NP2'])consider(key);
+    for(const key of ['PCE','NP1','NP1-M','NP1-M2','NP2'])consider(key);
   }else if(mode==='AUTO'){
     if(progress)progress(0,1,'Анализ данных');
-    const {sample,records,text}=timed('probe','inspect',()=>inspect(input));
+    const inspected=timed('probe','inspect',()=>inspect(input));
+    const {sample,records}=inspected;
+    const text=inspected.text;
     if(records)consider('PCE');
     compact=input.length>sample.length && best.length*10<=input.length;
     if(!compact && input.length>=262144){
@@ -155,18 +162,48 @@ function pack(input,name,cover,progress,mode='AUTO',trace){
       });
     }
     if(!compact && !directDedup){
-      const candidates=['NP1-M','NP1','NP2'];
+      const candidates=['NP1-M','NP1-M2','NP1','NP2'];
       if(input===sample){
         for(const key of candidates)consider(key);
       }else{
-        let pick='RAW',min=sample.length;
+        // The 96 KiB sample stitches three distant windows together. Their
+        // artificial joins teach the adaptive models the wrong transition and
+        // badly distort the extrapolated size on repeated/structured files.
+        // Probe the same windows independently and rank by the median bits
+        // per byte; a codec must not win on one lucky window alone.
+        const win=32768;
+        const starts=[0,Math.floor((input.length-win)/16)*8,Math.floor((input.length-win)/8)*8];
+        let pick='RAW',bestRate=Infinity,np2Rate=Infinity;
         for(const key of candidates){
-          const probe=trial(key,sample);
-          if(!probe || probe.length>=sample.length)continue;
-          const score=probe.length*(key==='NP2' && text && input.length>=1000000?0.97:1);
-          if(score<min){min=score;pick=key;}
+          const rates=[];
+          let usable=true;
+          for(const start of starts){
+            const probe=trial(key,input.subarray(start,start+win));
+            if(!probe || probe.length>=win){usable=false;break;}
+            rates.push(probe.length/win);
+          }
+          if(!usable)continue;
+          rates.sort((x,y)=>x-y);
+          const median=rates[Math.floor(rates.length/2)];
+          let score=median*(key==='NP2' && text && input.length>=262144?0.97:1);
+          if(key==='NP2' && input.length>=262144){
+            const joined=trial(key,sample);
+            if(joined && joined.length<sample.length)score=Math.min(score,joined.length/sample.length);
+          }
+          if(key==='NP2')np2Rate=score;
+          if(score<bestRate){bestRate=score;pick=key;}
         }
-        if(pick!=='RAW' && min*input.length<best.length*sample.length)consider(pick);
+        if(pick!=='RAW' && bestRate*input.length<best.length)
+          consider(pick);
+        // The independent-window probe is deliberately conservative: it
+        // removes the artificial joins of the old 96 KiB sample, but it can
+        // miss NP2, whose advantage often appears only after longer training
+        // than a 32 KiB window. The stitched sample sees that longer context;
+        // the windows guard against its artificial joins. Use the smaller
+        // median/sample rate for NP2 only, and fully encode it when it is
+        // within 8% of the leader. accept() still keeps the smaller stream.
+        if(input.length>=262144 && pick!=='NP2' && np2Rate<=bestRate*1.08)
+          consider('NP2');
       }
     }
   }else if(mode!=='MIX' && mode!=='DEDUP')consider(mode);
