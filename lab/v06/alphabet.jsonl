@@ -1,0 +1,6 @@
+{"file":"canterbury/alice29.txt","n":152089,"sha":"7467306ee0feed4971260f3c87421154a05be571d944e9cb021a5713700c38f0","base":39235,"trial":41265,"order_ms":12.259393999999986,"equal":true}
+{"file":"calgary/book1","n":768771,"sha":"9ffa47cd93bccd732f20e0c304203cfbc1b8a91bedac536e2d8f6051003d9951","base":218262,"trial":221120,"order_ms":11.389937000000145,"equal":true}
+{"file":"calgary/progc","n":39611,"sha":"151377a9d6aa9b7e872000269707a15e2b038c826340628e6f4d8b4db9ec3c19","base":11502,"trial":12337,"order_ms":18.040038999999524,"equal":true}
+{"file":"silesia/mozilla","n":1048576,"sha":"d307112d2151eef3c035e308b0478e831f6039bdd9770bb753207b02e1fd579d","base":637452,"trial":641152,"order_ms":12.521826999998666,"equal":true}
+{"file":"enwik8","n":1048576,"sha":"4fb5efa9f35df431737731bf3c8f38a467b69731940ff82a4ee0e218aae58834","base":255355,"trial":272532,"order_ms":10.728884000000107,"equal":true}
+{"file":"ru-docs-0.5","n":38315,"sha":"dccc8842ac07ffeccea1c6e30acfdb5b5574cef408208ca4b0367f5fc5f126b9","base":9082,"trial":10056,"order_ms":2.409757000001264,"equal":true}

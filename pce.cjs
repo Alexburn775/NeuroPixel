@@ -184,9 +184,49 @@ function pce(input, size, progress) {
       const shape=line=>(line.match(/\d+(?:\.\d+)?|[^\d]+/g)||[]).length;
       const lines=string(0,Math.min(input.length,16384)).split('\n',4);
       if(lines.length===4 && shape(lines[0])!==shape(lines[1]) && shape(lines[1])===shape(lines[2])){
+        // The literal header alone cannot beat RAW. Decline before writing.
+        if(first+5>=out.length)return null;
         dst.setUint32(w,first+1,true);w+=4;raw(first+1);
       }
     }
+  }
+  function emit(end,arr){
+    const count=end-r;
+    if(w+4+(arr?arr.length:count)>=out.length)return false;
+    dst.setUint32(w,count+(arr?0x80000000:0),true);w+=4;
+    if(arr){out.set(arr,w);w+=arr.length;r=end;saved=true;}
+    else raw(count);
+    return true;
+  }
+  // Recover runs within a rejected block, without changing PCE1 framing.
+  // Never emit per-row headers on highly irregular text.
+  function rescue(end){
+    const origin=r;
+    let start=r,fields=-1,rows=0;
+    for(let i=r;i<end;){
+      const next=input.subarray(i,end).indexOf(10)+1;
+      if(!next)break;
+      const shape=next>16385?0:(string(i,i+next-1).match(/\d+(?:\.\d+)?|[^\d]+/g)||[]).length;
+      if(shape!==fields){
+        if(rows>=16 && fields>0 && fields<=maxFields){
+          const arr=encode(start,i);
+          if(arr && arr.length+8<i-start){
+            if(start>r && !emit(start,null))return false;
+            if(!emit(i,arr))return false;
+          }
+        }
+        fields=shape;start=i;rows=0;
+      }
+      i+=next;rows++;
+    }
+    if(rows>=16 && start>origin && fields>0 && fields<=maxFields){
+      const arr=encode(start,end);
+      if(arr && arr.length+8<end-start){
+        if(start>r && !emit(start,null))return false;
+        return emit(end,arr);
+      }
+    }
+    return emit(end,null);
   }
   while(r<input.length){
     if(progress)progress(r,input.length);
@@ -197,12 +237,9 @@ function pce(input, size, progress) {
       end+=i+1;
     }
     const arr=end>r?encode(r,end):null;
-    if(end===r)end=stop;
-    const count=end-r;
-    if(w+4+(arr?arr.length:count)>=out.length)return null;
-    dst.setUint32(w,count+(arr?0x80000000:0),true);w+=4;
-    if(arr){out.set(arr,w);w+=arr.length;r=end;saved=true;}
-    else raw(count);
+    if(!arr && end-r>=512){
+      if(!rescue(end))return null;
+    }else if(!emit(end===r?stop:end,arr))return null;
   }
   return saved?out.slice(0,w):null;
 }

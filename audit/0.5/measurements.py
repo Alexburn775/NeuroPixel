@@ -22,7 +22,7 @@ def emit(p,line,series,v,r):
     note=''
     if r['codec'].startswith('PAQ'):note='includes PAQ header and name'
     if series=='controls':note='external codec output without NPA/PNG'
-    if name=='photos':note='two concatenated PNG byte streams, NPA output'
+    if name=='photos' and series!='controls':note='two concatenated PNG byte streams, NPA output'
     if series=='stage4' and name=='enwik8':note='direct DICT + NP2, separate framing'
     timekind='codec' if not r.get('total') else 'pack/unpack'
     if 'elapsedWithIntermediateCheck' in r:timekind='includes intermediate check and temporary I/O'

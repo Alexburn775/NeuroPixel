@@ -12,7 +12,7 @@ function read(p,limit){
 try {
   if(!src||!['pack','unpack','info'].includes(op)||(!dst&&op!=='info'))throw Error('node cli.cjs [--auto|--np1|--match|--np2|--pce|--mix|--dedup|--max] pack INPUT OUTPUT [COVER.png] | unpack ARCHIVE OUTPUT | info ARCHIVE');
   if(dst&&fs.existsSync(dst))throw Error('Выберите новое имя. Файл уже существует.');
-  const input=read(src,op==='pack'?128000000:289000000);
+  const input=read(src,op==='pack'?128000000:np.ARCHIVE_MAX);
   let out;
   if(op==='pack'){
     out=np.pack(input,path.basename(src),cover?read(cover,32000000):null,undefined,mode);

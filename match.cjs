@@ -7,10 +7,14 @@ const tables = require('./tables.json');
 const squash = Uint16Array.from(tables.sigmoid);
 const stretch = Int16Array.from(tables.log);
 const clamp = (n,l,h) => Math.min(h,Math.max(l,n));
-function matchCode(input, size, progress) {
+function matchCode(input, size, progress, onlySmaller=false) {
   const reading = size !== undefined;
   const n = reading ? size : input.length;
-  const result = new Uint8Array(reading ? n : (n*2+16));
+  // Direct lab callers also need expanded streams. Only the container can
+  // decline a result that is no smaller than the original.
+  const limited = !reading && onlySmaller;
+  if(limited && n<=4)return input;
+  const result = new Uint8Array(reading || limited ? n : (n*2+16));
   let out=0;
   let pos=0, low=0, high=0xffffffff, x=0;
   function take() {
@@ -74,7 +78,11 @@ function matchCode(input, size, progress) {
       if(bit!==guessed)active=false;
       if(bit) high=split; else low=split+1;
       while((low>>>24)===(high>>>24)){
-        if(reading) x=((x<<8)|take())>>>0; else result[out++]=low>>>24;
+        if(reading) x=((x<<8)|take())>>>0; else {
+          if(limited && out+5>=n)return input;
+          if(out+4>=result.length)throw Error('Превышен размер потока');
+          result[out++]=low>>>24;
+        }
         low=(low<<8)>>>0; high=((high<<8)|255)>>>0;
       }
       const err=bit*32768-p;

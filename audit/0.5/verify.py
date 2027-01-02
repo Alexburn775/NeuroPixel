@@ -35,11 +35,15 @@ def git_tree(nodes):
 def verify():
     live = META['0.5']
     require(live['tree']==BASE and len(live['files'])==96, 'wrong baseline')
+    # 0.6+ uses frozen copies for files that have changed since release 0.5.
+    frozen = json.loads((HERE/'frozen.json').read_text(encoding='utf-8'))
+    require(set(frozen).issubset(live['files'].values()), 'unknown frozen object')
+    print('Historical snapshots only. Run node stage6-test.cjs for the current build.',flush=True)
     data = {}
     for rel, expected in live['files'].items():
         f=ROOT / safe(rel)
         require(f.resolve()==f and f.is_file(), f'missing or symlink: {rel}')
-        b=f.read_bytes()
+        b=frozen[expected].encode() if expected in frozen else f.read_bytes()
         require(sha(b)==expected, f'changed: {rel}')
         data[expected]=b
     for digest, text in json.loads((HERE/'historical-text.json').read_text(encoding='utf-8')).items():

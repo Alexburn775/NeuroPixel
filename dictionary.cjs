@@ -40,7 +40,17 @@ function dictionary(input,size) {
   }
   const freq=new Map();
   walk((a,b,k)=>{if(k&&(freq.size<100000||freq.has(k)))freq.set(k,(freq.get(k)||0)+1);});
-  const dict=[...freq].filter(([k,n])=>n>=4).sort((a,b)=>b[1]-a[1]).slice(0,maxWords);
+  // A literal high byte would cost an additional escape. Select profitable
+  // two-byte entries first, then assign one-byte codes by frequency.
+  const candidates=[];
+  for(const [k,n] of freq){
+    if(n<2)continue;
+    let literal=k.length;
+    for(let i=0;i<k.length;i++)literal+=Number(k.charCodeAt(i)>=128);
+    const saving=n*(literal-2)-k.length-1;
+    if(saving>0)candidates.push([k,n,saving]);
+  }
+  const dict=candidates.sort((a,b)=>b[2]-a[2]).slice(0,maxWords).sort((a,b)=>b[1]-a[1]);
   if(!dict.length)return null;
   const ids=new Map(dict.map(([k],i)=>[k,i]));
   out[w++]=dict.length>>8;out[w++]=dict.length&255;

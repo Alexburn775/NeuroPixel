@@ -1,0 +1,5 @@
+{"name":"generated-0","n":273498,"sha":"c920d528d7d792f932cad97aaad9516af21df57aba948066962651f56d246676","plainPCE":10363,"zstd9":36069,"grouped":10400,"groupedZstd9":5135,"groups":1,"lines":8192,"routed":8192,"equal":true}
+{"name":"generated-8192","n":273489,"sha":"9a65e6b2f30a2a31b5558bef1b85aae8658ec2f69d649fb040c50e0da65d86e1","plainPCE":10513,"zstd9":36097,"grouped":29008,"groupedZstd9":18618,"groups":2,"lines":8192,"routed":8191,"equal":true}
+{"name":"generated-32","n":271112,"sha":"a0111197e26ad0ee3e9b239a73dbca8c669877f6176fac40000616219f8bf7ed","plainPCE":39712,"zstd9":36983,"grouped":23312,"groupedZstd9":18901,"groups":2,"lines":8192,"routed":8192,"equal":true}
+{"name":"generated-2","n":235053,"sha":"fc829e05ec729de7656e7796b36719ac65d0053a139f9dd410a040c7385f8f7b","plainPCE":null,"zstd9":18145,"grouped":5324,"groupedZstd9":5173,"groups":2,"lines":8192,"routed":8192,"equal":true}
+{"name":"lab-jsonl","n":157831,"sha":"aabbd366de075ca06a9f18d1c9df9932e90174f080330134baf5ccb6879bb283","plainPCE":null,"zstd9":28200,"grouped":157363,"groupedZstd9":29778,"groups":10,"lines":567,"routed":14,"equal":true}

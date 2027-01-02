@@ -1,0 +1,14 @@
+{"file":"silesia/dickens","s":202,"sizes":[81075,114995,114995],"mode":0,"base":3282522,"bytes":3282523,"best":3282523,"select_ms":112.68021499999998,"read_ms":141.118291,"equal":true}
+{"file":"silesia/mozilla","s":48,"sizes":[70575,104805,104952],"mode":0,"base":16813022,"bytes":16813023,"best":16813023,"select_ms":48.771837000000005,"read_ms":369.0698169999996,"equal":true}
+{"file":"silesia/mr","s":2,"sizes":[61578,52429,48308],"mode":2,"base":3314066,"bytes":2664600,"best":2664600,"select_ms":21.9196579999998,"read_ms":89.37419599999976,"equal":true}
+{"file":"silesia/nci","s":70,"sizes":[17858,37633,45802],"mode":0,"base":2246420,"bytes":2246421,"best":2246421,"select_ms":20.011485999999422,"read_ms":58.96352200000001,"equal":true}
+{"file":"silesia/ooffice","s":1,"sizes":[87185,87218,87218],"mode":0,"base":2865128,"bytes":2865129,"best":2865129,"select_ms":15.239356999999472,"read_ms":30.88594600000033,"equal":true}
+{"file":"silesia/osdb","s":2,"sizes":[81477,100272,100272],"mode":0,"base":3342529,"bytes":3342530,"best":3342530,"select_ms":14.049187999999958,"read_ms":25.63306300000022,"equal":true}
+{"file":"silesia/reymont","s":7,"sizes":[54755,92636,92636],"mode":0,"base":1667871,"bytes":1667872,"best":1667872,"select_ms":35.54121699999996,"read_ms":14.100442999999359,"equal":true}
+{"file":"silesia/samba","s":38,"sizes":[39103,65101,67105],"mode":0,"base":4357620,"bytes":4357621,"best":4357621,"select_ms":12.160603999999694,"read_ms":58.69832199999928,"equal":true}
+{"file":"silesia/sao","s":28,"sizes":[163199,158810,158253],"mode":2,"base":5215723,"bytes":4642536,"best":4642536,"select_ms":18.303291000000172,"read_ms":41.91864700000042,"equal":true}
+{"file":"silesia/webster","s":11,"sizes":[71511,121942,121942],"mode":0,"base":10258302,"bytes":10258303,"best":10258303,"select_ms":16.777837999999974,"read_ms":141.48308800000086,"equal":true}
+{"file":"silesia/x-ray","s":2,"sizes":[151578,108229,97329],"mode":2,"base":5361358,"bytes":4131521,"best":4131521,"select_ms":11.330189000000246,"read_ms":63.445754000000306,"equal":true}
+{"file":"silesia/xml","s":7,"sizes":[25434,55428,55428],"mode":0,"base":517027,"bytes":517028,"best":517028,"select_ms":15.373718999999255,"read_ms":5.379388999999719,"equal":true}
+{"file":"calgary/geo","s":4,"sizes":[133893,103186,103059],"mode":2,"base":68071,"bytes":53085,"best":52970,"select_ms":17.111829999999827,"read_ms":0.5079190000014933,"equal":true}
+{"file":"enwik8","s":52,"sizes":[77512,125097,125097],"mode":0,"base":31085064,"bytes":31085065,"best":31085065,"select_ms":22.847060999998575,"read_ms":652.9722629999997,"equal":true}

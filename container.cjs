@@ -1,13 +1,15 @@
 'use strict';
-const neural=require('./neural.cjs');
-const match=require('./match.cjs');
+const neuralCore=require('./neural.cjs');
+const matchCore=require('./match.cjs');
+const neural=(a,n,cb)=>neuralCore(a,n,cb,true);
+const match=(a,n,cb)=>matchCore(a,n,cb,true);
 const pce=require('./pce.cjs');
 const np2=require('./np2.cjs');
 const inspect=require('./select.cjs');
 const dictionary=require('./dictionary.cjs');
 const createMix=require('./mix.cjs');
 const createDedup=require('./dedup.cjs');
-const LIMIT=128000000, PNGMAX=32000000;
+const LIMIT=128000000, PNGMAX=32000000, ARCHIVE_MAX=LIMIT*2+PNGMAX+4096;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const crcTable=Uint32Array.from({length:256},(_,x)=>{
   for(let i=0;i<8;i++)x=(x>>>1)^((x&1)?0xedb88320:0);
@@ -29,8 +31,14 @@ function same(a,b){
   for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
   return true;
 }
-function packet(input,compressed,filename,force=false,codec=1){
+function fileName(filename){
+  check(typeof filename==='string' && filename.length>0 && filename.length<=1024,'Некорректное имя файла');
   const name=encoder.encode(filename);
+  check(name.length<=1024,'Имя превышает 1024 байта UTF-8');
+  return name;
+}
+function packet(input,compressed,filename,force=false,codec=1){
+  const name=fileName(filename);
   check(input.length<=LIMIT&&name.length>0&&name.length<=1024,'Размер или имя вне допустимых пределов');
   const use=force||compressed.length<input.length;
   const h=new Uint8Array(15),d=view(h);
@@ -41,7 +49,7 @@ function packet(input,compressed,filename,force=false,codec=1){
   return bytes;
 }
 function splitPNG(png){
-  check(png.length<=(LIMIT*2+PNGMAX+4096)&&same(png.subarray(0,8),Uint8Array.of(137,80,78,71,13,10,26,10)),'Требуется исходный PNG');
+  check(png.length<=ARCHIVE_MAX&&same(png.subarray(0,8),Uint8Array.of(137,80,78,71,13,10,26,10)),'Требуется исходный PNG');
   let payload,seenData=false;
   const d=view(png);
   for(let p=8;p+12<=png.length;){
@@ -59,9 +67,15 @@ function splitPNG(png){
   }
   throw Error('Нет конца PNG');
 }
-function wrap(png,archive){
+function validateCover(png){
   check(png.length<=PNGMAX,'Обложка больше 32 МБ');
   const parts=splitPNG(png);check(!parts.payload,'PNG уже содержит архив');
+  return parts;
+}
+function wrap(png,archive){
+  return insert(png,archive,validateCover(png));
+}
+function insert(png,archive,parts){
   const h=new Uint8Array(8),tail=new Uint8Array(4);
   view(h).setUint32(0,archive.length); h.set(encoder.encode('npAX'),4);
   const file=join(png.subarray(0,parts.offset),h,archive,tail,png.subarray(parts.offset));
@@ -70,14 +84,15 @@ function wrap(png,archive){
   return file;
 }
 function parse(file){
+  check(file.length<=ARCHIVE_MAX,'Превышен размер архива');
   const b=file[0]===137?splitPNG(file).payload:file;
   check(b&&b.length>=20&&decoder.decode(b.subarray(0,4))==='NPA1','Архив NeuroPixel не найден');
   const d=view(b),size=d.getUint32(5),nameSize=d.getUint16(13);
   check(size<=LIMIT&&nameSize&&nameSize<=1024&&19+nameSize<=b.length&&codecs[b[4]]);
-  check(d.getUint32(b.length-4)===crc(b.subarray(0,-4)),'Архив повреждён (CRC)');
   const filename=decoder.decode(b.subarray(15,15+nameSize));
   const bytes=b.subarray(15+nameSize,-4);
   check(b[4]?bytes.length>=4&&bytes.length<=2*size+16:bytes.length===size);
+  check(d.getUint32(b.length-4)===crc(b.subarray(0,-4)),'Архив повреждён (CRC)');
   const info={filename,bytes,size,codec:codecs[b[4]],checksum:d.getUint32(9)};
   if(info.codec==='DEDUP')info.dedup=dedup.describe(bytes,size);
   return info;
@@ -95,28 +110,51 @@ function unpack(file,progress){
 function segments(info){
   return info.codec==='MIX'?mix.describe(info.bytes,info.size):undefined;
 }
-function pack(input,name,cover,progress,mode='AUTO'){
+// A trace is opt-in. The benchmark measures non-overlapping phases.
+function pack(input,name,cover,progress,mode='AUTO',trace){
   check(input.length<=LIMIT,'Лимит файла 128 МБ');
   check(['AUTO','MAX','DEDUP','MIX','NP1','NP1-M','PCE','NP2'].includes(mode),'Неизвестный режим');
-  let chosen='RAW', best=input, initialPce;
+  function timed(phase,method,run){
+    if(!trace)return run();
+    const start=performance.now(),value=run();
+    trace.push({phase,method,ms:performance.now()-start,bytes:value?.length??null});
+    return value;
+  }
+  fileName(name);
+  const parts=cover?timed('container','PNG read',()=>validateCover(cover)):null;
+  let chosen='RAW',best=input,initialPce;
+  function accept(method,coded){
+    if(coded && coded.length<best.length){chosen=method;best=coded;}
+  }
   function trial(method,bytes,cb){
     if(method==='NP2' && mode!=='NP2' && typeof WebAssembly==='undefined')return null;
-    return algorithms[method](bytes,undefined,cb);
+    return timed(bytes===input?'codec':'probe',method,()=>algorithms[method](bytes,undefined,cb));
   }
   function consider(method){
     const cb=progress?((i,n)=>progress(i,n,method)):undefined;
     const coded=trial(method,input,cb);
     if(method==='PCE')initialPce=coded;
-    if(coded && coded.length<best.length){chosen=method;best=coded;}
+    accept(method,coded);
   }
+  let directDedup=false,compact=false;
   if(mode==='MAX'){
     for(const key of ['PCE','NP1','NP1-M','NP2'])consider(key);
   }else if(mode==='AUTO'){
-    const {sample,records,text}=inspect(input);
     if(progress)progress(0,1,'Анализ данных');
+    const {sample,records,text}=timed('probe','inspect',()=>inspect(input));
     if(records)consider('PCE');
-    // Keep an inexpensive transform if it removed at least 90% of a large log.
-    if(!(input.length>sample.length && best.length*10<=input.length)){
+    compact=input.length>sample.length && best.length*10<=input.length;
+    if(!compact && input.length>=262144){
+      directDedup=timed('probe','density',()=>{
+        // Sampled padding alone is not proof of a constant input.
+        if(sample.every(x=>x===sample[0])){
+          for(let i=1;i<input.length;i++)if(input[i]!==input[0])return false;
+          return true;
+        }
+        return !text && inspect.dense(sample);
+      });
+    }
+    if(!compact && !directDedup){
       const candidates=['NP1-M','NP1','NP2'];
       if(input===sample){
         for(const key of candidates)consider(key);
@@ -125,7 +163,6 @@ function pack(input,name,cover,progress,mode='AUTO'){
         for(const key of candidates){
           const probe=trial(key,sample);
           if(!probe || probe.length>=sample.length)continue;
-          // Allow a small cold-start cost for NP2 on long texts.
           const score=probe.length*(key==='NP2' && text && input.length>=1000000?0.97:1);
           if(score<min){min=score;pick=key;}
         }
@@ -133,16 +170,17 @@ function pack(input,name,cover,progress,mode='AUTO'){
       }
     }
   }else if(mode!=='MIX' && mode!=='DEDUP')consider(mode);
-  if(['AUTO','MIX','MAX'].includes(mode) && input.length>=256){
-    const chain=mix.encode(input,progress,{whole:mode!=='MIX',deep:mode==='MAX',initialPce});
-    if(chain && chain.length<best.length){chosen='MIX';best=chain;}
+  if(!directDedup && !compact && ['AUTO','MIX','MAX'].includes(mode) && input.length>=256){
+    accept('MIX',timed('codec','MIX',()=>mix.encode(input,progress,{
+      whole:mode!=='MIX',deep:mode==='MAX',initialPce})));
   }
-  // Compare the entire new payload (including its 28-byte header) with 0.4.
-  if(['AUTO','MAX','DEDUP'].includes(mode) && best.length>28){
-    const candidate=dedup.encode(input,progress,mode==='DEDUP'?0:best.length);
-    if(candidate && candidate.length<best.length){chosen='DEDUP';best=candidate;}
+  if(!compact && ['AUTO','MAX','DEDUP'].includes(mode) && best.length>28){
+    const limit=mode==='DEDUP'||directDedup?0:best.length;
+    accept('DEDUP',timed('codec','DEDUP',()=>dedup.encode(input,progress,limit)));
   }
-  const archive=packet(input,best,name,false,codecs.indexOf(chosen));
-  return cover?wrap(cover,archive):archive;
+  return timed('container','NPA',()=>{
+    const archive=packet(input,best,name,false,codecs.indexOf(chosen));
+    return cover?insert(cover,archive,parts):archive;
+  });
 }
-module.exports={pack,unpack,parse,wrap,packet,same,crc,inspect,segments};
+module.exports={pack,unpack,parse,wrap,packet,same,crc,inspect,segments,ARCHIVE_MAX};
