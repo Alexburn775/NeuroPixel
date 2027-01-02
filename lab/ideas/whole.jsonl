@@ -1,0 +1,15 @@
+{"os":"Linux","machine":"x86_64","python":"3.12.16","zlib":"1.4","zstd":[1,5,7]}
+{"test":"base","iteration":0,"warmup":true,"size":3304676,"enc":0.07022485799996048,"dec":0.002783042000032765,"process_peak_kib":67584,"equal":true}
+{"test":"base","iteration":1,"warmup":false,"size":3304676,"enc":0.06050654399996347,"dec":0.0016511540000010427,"process_peak_kib":67584,"equal":true}
+{"test":"base","iteration":2,"warmup":false,"size":3304676,"enc":0.06150569700002961,"dec":0.001035455999954138,"process_peak_kib":67584,"equal":true}
+{"test":"base","iteration":3,"warmup":false,"size":3304676,"enc":0.06699944100000721,"dec":0.0009679170000254089,"process_peak_kib":67584,"equal":true}
+{"test":"base","iteration":4,"warmup":false,"size":3304676,"enc":0.05546247000006588,"dec":0.000995868000018163,"process_peak_kib":67584,"equal":true}
+{"test":"base","iteration":5,"warmup":false,"size":3304676,"enc":0.07677042299997083,"dec":0.0018771470000729096,"process_peak_kib":67584,"equal":true}
+{"test":"H7","iteration":0,"warmup":true,"size":2202809,"enc":1.0393824429999086,"dec":0.4796366960000569,"process_peak_kib":67584,"equal":true}
+{"test":"H7","iteration":1,"warmup":false,"size":2202809,"enc":1.034549709000089,"dec":0.21320344399998703,"process_peak_kib":67584,"equal":true}
+{"test":"H7","iteration":2,"warmup":false,"size":2202809,"enc":0.8977525569999898,"dec":0.21669897200001742,"process_peak_kib":67584,"equal":true}
+{"test":"H7","iteration":3,"warmup":false,"size":2202809,"enc":0.9852884179999819,"dec":0.28769613000008576,"process_peak_kib":67584,"equal":true}
+{"test":"H7","iteration":4,"warmup":false,"size":2202809,"enc":1.0611416189999545,"dec":0.2892185250000239,"process_peak_kib":67584,"equal":true}
+{"test":"H7","iteration":5,"warmup":false,"size":2202809,"enc":1.1151744689999532,"dec":0.24896667300004083,"process_peak_kib":67584,"equal":true}
+{"id":"H7-whole","file":"silesia/mozilla","n":51220480,"sha":"657fc3764b0c75ac9de9623125705831ebbfbe08fed248df73bc2dc66e2a963b","level":3,"base":18227296,"trial":17273671,"equal":true}
+{"id":"H7-whole","file":"silesia/mozilla","n":51220480,"sha":"657fc3764b0c75ac9de9623125705831ebbfbe08fed248df73bc2dc66e2a963b","level":9,"base":16665339,"trial":15506718,"equal":true}
